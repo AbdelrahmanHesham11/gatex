@@ -1,0 +1,62 @@
+# GateX database
+
+PostgreSQL 16 schema for the resident app, the compound dashboard, the admin dashboard, technicians and guards.
+Nothing here has been deployed.
+
+Explained version, with every table and rule: https://claude.ai/artifact/FNyJAVQ9nFtYBdwEty95MF
+
+## Load it into an empty database
+
+The files must run in order, as the database owner:
+
+```sh
+createdb gatex
+cat database/schema/*.sql | psql -1 -v ON_ERROR_STOP=1 gatex
+```
+
+Database accounts belong to the whole server, so don't load two databases on one server at the same moment.
+
+## Before the API can use it
+
+1. Give each account a password: `gatex_auth`, `gatex_app`, `gatex_dash`, `gatex_admin`, `gatex_jobs`.
+2. Create the signing key, and give the API the same key as a secret:
+   `INSERT INTO private.signing_key (secret) VALUES (gen_random_bytes(32));`
+3. Add the first super admin by hand. After that, use `add_admin`.
+
+Never commit passwords or the signing key.
+
+## Which account to use
+
+| Account | For |
+|---|---|
+| `gatex_auth` | Signing in |
+| `gatex_app` | Residents |
+| `gatex_dash` | Employees: office, technicians and guards |
+| `gatex_admin` | The GateX team |
+| `gatex_jobs` | Timed jobs |
+
+Every request from residents, employees and admins must say who is asking, inside its transaction:
+
+```sql
+BEGIN;
+SELECT set_config('app.actor', $1, true);  -- 'user:12:<expiry>:<signature>'
+-- queries
+COMMIT;
+```
+
+The first part is `user`, `staff` or `admin`, then the person's id, then the expiry in Unix seconds. The signature is the
+hex HMAC-SHA256 of `user:12:<expiry>` with the signing key. Without a valid one, queries return no rows.
+
+## Timed jobs
+
+| When | Run |
+|---|---|
+| Every minute | `SELECT publish_due_posts();` |
+| Every hour | `SELECT run_hourly_jobs();` |
+| Every day, after midnight in Cairo | `CALL run_daily_jobs();` |
+
+## Still to do
+
+- Notifications the database writes itself are only in English.
+- `decision_reasons.label_ar` has no Arabic text yet.
+- Admins can approve a sale, but can't upload an owner's signed paper.
