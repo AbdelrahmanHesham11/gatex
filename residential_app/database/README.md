@@ -1,6 +1,6 @@
 # GateX database
 
-PostgreSQL 16 schema for the resident app, the compound dashboard, the admin dashboard, technicians and guards.
+PostgreSQL 16 schema for the resident app, the compound dashboard, and the admin dashboard.
 Nothing here has been deployed.
 
 Explained version, with every table and rule: https://claude.ai/artifact/FNyJAVQ9nFtYBdwEty95MF
@@ -31,7 +31,7 @@ Never commit passwords or the signing key.
 |---|---|
 | `gatex_auth` | Signing in |
 | `gatex_app` | Residents |
-| `gatex_dash` | Employees: office, technicians and guards |
+| `gatex_dash` | Office employees |
 | `gatex_admin` | The GateX team |
 | `gatex_jobs` | Timed jobs |
 

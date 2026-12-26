@@ -14,7 +14,10 @@ const read = <T extends string>(key: string, options: readonly T[], other: T) =>
 const save = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private window */ } };
 
 export function LookProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState(() => read<Lang>('gatex-language', ['en', 'ar'], navigator.language.startsWith('ar') ? 'ar' : 'en'));
+  const [lang, setLang] = useState(() => {
+    const asked = new URLSearchParams(window.location.search).get('lang'); // the app opens /terms?lang=ar
+    return asked === 'ar' || asked === 'en' ? asked : read<Lang>('gatex-language', ['en', 'ar'], navigator.language.startsWith('ar') ? 'ar' : 'en');
+  });
   const [theme, setTheme] = useState(() => read<Theme>('gatex-theme', ['system', 'light', 'dark'], 'system'));
   useEffect(() => {
     document.documentElement.lang = lang;

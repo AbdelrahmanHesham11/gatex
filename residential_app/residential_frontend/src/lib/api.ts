@@ -4,12 +4,15 @@ export class ApiError extends Error {
   constructor(public status: number, public code: string, public fields: string[] = []) { super(code); }
 }
 
-/** Every call is to the dashboard part of the API. The browser adds the sign-in cookie; this page can't read it. */
-export async function api<T = void>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, body?: object): Promise<T> {
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
+/** The dashboard part of the API. The browser adds the sign-in cookie; this page can't read it. */
+export const api = <T = void>(method: Method, path: string, body?: object) => send<T>(method, `/dash${path}`, body);
+
+export async function send<T>(method: Method, path: string, body?: object): Promise<T> {
   const file = body instanceof Blob;
   let response: Response, text: string;
   try {
-    response = await fetch(`${API}/v1/dash${path}`, {
+    response = await fetch(`${API}/v1${path}`, {
       method, credentials: 'include', signal: AbortSignal.timeout(file ? 120_000 : 20_000),
       headers: body ? { 'Content-Type': file ? body.type || 'application/octet-stream' : 'application/json' } : undefined,
       body: file ? body : body && JSON.stringify(body),

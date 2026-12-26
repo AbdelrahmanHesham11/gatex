@@ -18,6 +18,7 @@ select blocked('manager reads residents'' passwords','select password_hash from 
 select blocked('manager gives himself permissions directly','insert into staff_permissions values(2,''fees'',2)');
 select blocked('manager takes pushes with everyone''s phone tokens','select * from take_pushes(10)');
 select blocked('manager sends a notification directly','select tell(1,1,''news'',''/x'',''Hi'',''Hi'',null,null)');
+select blocked('manager uses a guest pass at the gate','select scan_guest_pass(''codecodecodecodecode2'',1)');
 select blocked('manager deletes the activity log','delete from activity_log');
 select blocked('manager opens an ID photo from A','select 1 from files where id in(1,2)');
 
@@ -35,13 +36,14 @@ select blocked('view only: extend a rental','select staff_extend_rental(3,1,curr
 select blocked('view-only employee approves a sign-in number','select staff_approve_login(3,1)');
 
 -- AS gatex_dash staff:4
-select blocked('guard blocks a sign-in number change','select staff_stop_login(4,1)');
+select blocked('technician blocks a sign-in number change','select staff_stop_login(4,1)');
 
 -- AS gatex_app user:1
 select blocked('resident reads a neighbour''s passes','select 1 from guest_passes where unit_id<>1');
 select blocked('injected OR 1=1 on passes: rows of others','select 1 from guest_passes where (id=0 OR 1=1) and unit_id<>1');
 select blocked('injected UNION for password hashes','select guest_name from guest_passes union select password_hash from staff');
 select blocked('injected query for other people''s mobile numbers','select mobile from users where id<>1');
+select blocked('resident uses a guest pass at the gate','select scan_guest_pass(''codecodecodecodecode1'',1)');
 select blocked('resident reads another ID secret','select 1 from digital_ids where member_id<>1');
 select blocked('resident reads sign-in codes','select 1 from otp_codes');
 select blocked('resident reads sessions','select 1 from web_sessions');

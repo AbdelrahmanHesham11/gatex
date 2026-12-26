@@ -530,6 +530,15 @@ describe("limits and answers", () => {
     const calls = await Promise.all(Array.from({ length: 300 }, () => call("GET", "/v1/me", { token })));
     assert.ok(calls.filter((r) => r.status === 429).length >= (env.ON_CLOUDFLARE ? 100 : 60));
   });
+  test("an app that is too old hears only that, before anything else", async () => {
+    const from = (app: string, method = "GET", path = "/v1/me") => call(method, path, { token: nada, headers: { "x-gatex-app": app }, body: method === "GET" ? undefined : {} });
+    for (const r of [await from("ios/1.9.9"), await from("ios/1.2.0"), await from("ios/0.99.99"), await from("ios/1.0.0", "POST", "/v1/auth/refresh")]) {
+      assert.equal(r.status, 426);
+      assert.equal(r.json.error.code, "update_required");
+    }
+    // As new or newer, no version, rubbish, and Android, whose setting has a typing mistake here
+    for (const app of ["ios/1.10.0", "ios/1.10.1", "ios/2.0.0", "", "ios", "ios/x", "web/0.0.1", "android/0.0.1"]) assert.equal((await from(app)).status, 200, app);
+  });
   test("every answer has the safety headers", async () => {
     for (const r of [await call("GET", "/v1/me", { token: nada }), await call("GET", "/v1/me")]) {
       assert.equal(r.headers.get("cache-control"), "no-store");

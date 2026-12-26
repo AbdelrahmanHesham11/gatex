@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "GateX",
-    "slug": "residential_react_native",
+    "slug": "gatex",
     "version": "1.0.0",
     "platforms": ["ios", "android"],
     "orientation": "portrait",
@@ -32,11 +32,14 @@
         "photosPermission": "Choose photos for maintenance requests, documents and your profile.",
         "cameraPermission": "Take photos for maintenance requests, documents and your profile.",
         "microphonePermission": false
-      }]
+      }],
+      "expo-observe"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": { "eas": { "projectId": "0c7476eb-c271-4e75-a40d-6736456cabda" } },
+    "owner": "1abdelrahman77"
   }
 }

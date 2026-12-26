@@ -97,7 +97,7 @@ END $$;
 CREATE TRIGGER admins_role_check BEFORE INSERT OR UPDATE OF role_id ON admins FOR EACH ROW
   WHEN (NEW.role_id IS NOT NULL) EXECUTE FUNCTION check_admin_role();
 
-CREATE TYPE staff_kind   AS ENUM ('office','technician','guard');
+CREATE TYPE staff_kind   AS ENUM ('office','technician');
 CREATE TYPE staff_status AS ENUM ('invited','active','stopped');
 CREATE TYPE service_category AS ENUM
   ('air_conditioning','plumbing','electrical','doors_locks','carpentry','painting','other');
@@ -113,7 +113,6 @@ CREATE TABLE staff (
   mobile          text CHECK (mobile ~ '^\+[1-9][0-9]{7,14}$'),
   password_hash   text,                       -- office only; argon2id/bcrypt, never plain
   role_id         bigint REFERENCES roles,    -- office only; empty = custom permissions
-  gate_id         bigint,                     -- guards only
   photo_file_id   bigint REFERENCES files,
   language        app_language NOT NULL DEFAULT 'en',
   theme           app_theme NOT NULL DEFAULT 'system',
@@ -122,17 +121,14 @@ CREATE TABLE staff (
   last_sign_in_at timestamptz,
   created_at      timestamptz NOT NULL DEFAULT now(),
   UNIQUE (compound_id, id),
-  FOREIGN KEY (compound_id, gate_id) REFERENCES gates (compound_id, id),
   CHECK (kind <> 'office' OR email IS NOT NULL),
   CHECK (kind = 'office' OR role_id IS NULL),
   CHECK (num_nonnulls(invited_by, invited_by_admin) <= 1),
-  CHECK (kind = 'office' OR mobile IS NOT NULL),
-  CHECK ((kind = 'guard') = (gate_id IS NOT NULL))
+  CHECK (kind = 'office' OR mobile IS NOT NULL)
 );
 CREATE UNIQUE INDEX staff_office_email_uq ON staff (lower(email)) WHERE kind = 'office';
 CREATE UNIQUE INDEX staff_field_mobile_uq ON staff (mobile) WHERE kind <> 'office';
 CREATE INDEX staff_role_ix ON staff (role_id) WHERE role_id IS NOT NULL;
-CREATE INDEX staff_gate_ix ON staff (compound_id, gate_id) WHERE gate_id IS NOT NULL;
 
 ALTER TABLE files
   ADD FOREIGN KEY (uploaded_by_user_id)  REFERENCES users,

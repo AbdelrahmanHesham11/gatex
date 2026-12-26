@@ -49,6 +49,7 @@ export const icons = {
   starFull: { ios: 'star.fill', android: 'star' },
   theme: { ios: 'circle.lefthalf.filled', android: 'contrast' },
   ticket: { ios: 'ticket', android: 'confirmation_number' },
+  update: { ios: 'arrow.down.circle', android: 'system_update' },
   trash: { ios: 'trash', android: 'delete' },
   racket: { ios: 'figure.tennis', android: 'sports_tennis' },
   gym: { ios: 'dumbbell', android: 'fitness_center' },

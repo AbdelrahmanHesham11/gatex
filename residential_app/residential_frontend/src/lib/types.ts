@@ -65,8 +65,8 @@ export interface Job extends JobRow {
   technicians: { id: number; full_name: string; skilled: boolean; open: number }[];
 }
 export interface Person {
-  id: number; kind: 'office' | 'technician' | 'guard'; status: 'invited' | 'active' | 'stopped'; full_name: string; job_title: string | null; email: string | null; mobile: string | null;
-  role_id: number | null; role_en: string | null; role_ar: string | null; gate_id: number | null; gate: string | null; last_sign_in_at: string | null; skills: Skill[]; can: Can | null;
+  id: number; kind: 'office' | 'technician'; status: 'invited' | 'active' | 'stopped'; full_name: string; job_title: string | null; email: string | null; mobile: string | null;
+  role_id: number | null; role_en: string | null; role_ar: string | null; last_sign_in_at: string | null; skills: Skill[]; can: Can | null;
 }
 export interface RoleInfo { id: number; name_en: string; name_ar: string; can: Can | null }
 export interface Overview {
@@ -91,7 +91,7 @@ export interface Pass extends PassRow {
   guest_mobile: string | null; created_at: string; area: string; resident_mobile: string | null; cancelled_at: string | null; cancelled_by: string | null; cancelled_by_system: boolean | null; reason_en: string | null; reason_ar: string | null;
   note: string | null; can_cancel: boolean; scans: { occurred_at: string; accepted: boolean; reject_reason: RefuseReason | null; gate: string }[];
 }
-export interface Entry { id: number; cursor: string; occurred_at: string; kind: 'resident' | 'guest'; accepted: boolean; reject_reason: RefuseReason | null; person_name: string; unit: string | null; gate: string; guard: string | null; guest_pass_id: number | null }
+export interface Entry { id: number; cursor: string; occurred_at: string; kind: 'resident' | 'guest'; accepted: boolean; reject_reason: RefuseReason | null; person_name: string; unit: string | null; gate: string; guest_pass_id: number | null }
 export interface EntryList { day: string; counts: { residents: number; guests: number; refused: number }; entries: Entry[] }
 export type LogSection = 'approvals' | 'units' | 'maintenance' | 'news' | 'settings_team' | 'facilities' | 'gate' | 'platform';
 export interface LogLine { id: number; cursor: string; created_at: string; section: LogSection; action: string; about: string; name: string | null; by_gatex: boolean }
@@ -101,7 +101,7 @@ export interface OfficeDay { open: boolean; from: string; to: string }
 export interface HelpQuestion { id: number; question_en: string; question_ar: string; answer_en: string; answer_ar: string }
 export interface Settings {
   compound: { office_phone: string | null; office_address: string | null; security_phone: string | null; email: string | null; office_hours: Partial<OfficeDay>[] | null; fee_due_day: number };
-  areas: (Named & { units: number })[]; gates: (Named & { guards: number })[]; types: (Named & { daily_pass_limit: number; units: number })[]; questions: HelpQuestion[];
+  areas: (Named & { units: number })[]; gates: Named[]; types: (Named & { daily_pass_limit: number; units: number })[]; questions: HelpQuestion[];
 }
 export type Topic = 'gate' | 'approvals' | 'maintenance' | 'facilities' | 'residents';
 interface Period { from: string; to: string; bucket: 'day' | 'month' }

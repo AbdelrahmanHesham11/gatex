@@ -3,19 +3,21 @@ import Constants from 'expo-constants';
 import type { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { session } from './session';
+import { appVersion, markTooOld } from './version';
 
-/** While developing without EXPO_PUBLIC_API_URL, the backend on the computer that runs Metro. */
-function apiUrl() {
-  const set = process.env.EXPO_PUBLIC_API_URL;
+/** While developing without a setting, the computer that runs Metro. */
+function address(name: string, set: string | undefined, port: number) {
   if (!__DEV__) {
-    if (!set?.startsWith('https://')) throw new Error('EXPO_PUBLIC_API_URL must be an https address');
-    return set;
+    if (!set?.startsWith('https://')) throw new Error(`${name} must be an https address`);
+    return set.replace(/\/$/, '');
   }
-  const url = set ?? `http://${Constants.expoConfig?.hostUri?.split(':')[0] ?? 'localhost'}:3000`;
+  const url = (set ?? `http://${Constants.expoConfig?.hostUri?.split(':')[0] ?? 'localhost'}:${port}`).replace(/\/$/, '');
   // To an Android emulator, localhost is the emulator itself
   return Platform.OS === 'android' ? url.replace(/\/\/(localhost|127\.0\.0\.1)/, '//10.0.2.2') : url;
 }
-export const API = apiUrl().replace(/\/$/, '');
+export const API = address('EXPO_PUBLIC_API_URL', process.env.EXPO_PUBLIC_API_URL, 3000);
+/** The website with the terms and the privacy policy. */
+export const SITE = address('EXPO_PUBLIC_WEB_URL', process.env.EXPO_PUBLIC_WEB_URL, 3001);
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, public fields: string[] = []) {
@@ -34,7 +36,7 @@ async function send<T>(method: string, path: string, body: Body, token: string |
   const leave = () => stop.abort();
   signal?.addEventListener('abort', leave);
   try {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { 'X-GateX-App': appVersion };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body) headers['Content-Type'] = isFile(body) ? body.type || 'application/octet-stream' : 'application/json';
     let status: number, text: string;
@@ -49,6 +51,7 @@ async function send<T>(method: string, path: string, body: Body, token: string |
     try { json = text ? JSON.parse(text) : undefined; } catch { /* an error page from in between */ }
     if (status >= 400) {
       const error = (json as { error?: { code?: string; fields?: string[] } } | undefined)?.error;
+      if (error?.code === 'update_required') markTooOld();
       throw new ApiError(status, error?.code ?? 'server_error', error?.fields);
     }
     return json as T;

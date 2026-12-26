@@ -70,15 +70,15 @@ BEGIN
   END IF;
 END $$;
 
--- p_link_hash: office employees get an email link. Technicians and guards sign in with a code.
+-- p_link_hash: office employees get an email link. Technicians get none.
 CREATE FUNCTION add_employee(p_staff bigint, p_admin bigint, p_compound bigint, p_kind staff_kind, p_name text, p_email text,
-                             p_mobile text, p_role bigint, p_gate bigint, p_link_hash bytea) RETURNS bigint LANGUAGE plpgsql AS $$
+                             p_mobile text, p_role bigint, p_link_hash bytea) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE v_id bigint;
 BEGIN
   PERFORM require_permission(p_staff, p_admin, 'add_employees', p_compound);
   PERFORM check_not_stronger(p_staff, p_role);
-  INSERT INTO staff (compound_id, kind, full_name, email, mobile, role_id, gate_id, invited_by, invited_by_admin)
-  VALUES (p_compound, p_kind, p_name, p_email, p_mobile, p_role, p_gate, p_staff, p_admin) RETURNING id INTO v_id;
+  INSERT INTO staff (compound_id, kind, full_name, email, mobile, role_id, invited_by, invited_by_admin)
+  VALUES (p_compound, p_kind, p_name, p_email, p_mobile, p_role, p_staff, p_admin) RETURNING id INTO v_id;
   IF p_kind = 'office' THEN
     INSERT INTO staff_links (token_hash, staff_id, purpose, expires_at) VALUES (p_link_hash, v_id, 'invite', now() + interval '7 days');
   END IF;
