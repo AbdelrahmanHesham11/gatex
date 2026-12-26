@@ -1,0 +1,6 @@
+{
+  "ios": {
+    "NSPhotoLibraryUsageDescription": "اختر صورًا لطلبات الصيانة والمستندات وملفك الشخصي.",
+    "NSCameraUsageDescription": "التقط صورًا لطلبات الصيانة والمستندات وملفك الشخصي."
+  }
+}

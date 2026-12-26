@@ -1,0 +1,6 @@
+{
+  // The website is only files. Every address opens index.html, and the page decides what to show.
+  "name": "gatex-web",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" }
+}
