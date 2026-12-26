@@ -12,7 +12,7 @@ const question = { question_en: line(3, 200), question_ar: line(3, 200), answer_
 export const GET = dash("settings", 1, {}, async ({ db, staff }) => ({
   compound: (await db("SELECT office_phone, office_address, security_phone, email, office_hours, fee_due_day FROM compounds WHERE id = $1", [staff.compound_id]))[0],
   areas: await db("SELECT a.id, a.name, (SELECT count(*) FROM units u WHERE u.compound_id = a.compound_id AND u.area_id = a.id AND u.removed_at IS NULL) AS units FROM areas a ORDER BY a.sort_order, a.name"),
-  gates: await db("SELECT g.id, g.name, (SELECT count(*) FROM staff s WHERE s.gate_id = g.id AND s.status <> 'stopped') AS guards FROM gates g WHERE g.removed_at IS NULL ORDER BY g.name"),
+  gates: await db("SELECT g.id, g.name FROM gates g WHERE g.removed_at IS NULL ORDER BY g.name"),
   types: await db("SELECT t.id, t.name, t.daily_pass_limit, (SELECT count(*) FROM units u WHERE u.unit_type_id = t.id AND u.removed_at IS NULL) AS units FROM unit_types t ORDER BY t.name"),
   questions: await db("SELECT id, question_en, question_ar, answer_en, answer_ar FROM help_questions ORDER BY sort_order, id"),
 }));
@@ -68,10 +68,7 @@ export const PATCH = dash("settings", 2, { body }, async ({ db, staff, body }) =
       await db("UPDATE help_questions q SET sort_order = o.n FROM unnest($1::bigint[]) WITH ORDINALITY o(id, n) WHERE q.id = o.id", [body.questions]);
       return;
     case "remove": {
-      if (body.what === "gate") {
-        if ((await db("SELECT 1 FROM staff WHERE gate_id = $1 AND status <> 'stopped'", [body.id])).length) throw new ApiError(409, "gate_has_guards");
-        return void (await done("Removed a gate", await one("UPDATE gates SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING name", [body.id])));
-      }
+      if (body.what === "gate") return void (await done("Removed a gate", await one("UPDATE gates SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING name", [body.id])));
       if (body.what === "question") return void (await done("Removed a help question", await one("DELETE FROM help_questions WHERE id = $1 RETURNING question_en AS name", [body.id])));
       const area = body.what === "area";
       const name = await one(area ? "DELETE FROM areas WHERE id = $1 RETURNING name" : "DELETE FROM unit_types WHERE id = $1 RETURNING name", [body.id])

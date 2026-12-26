@@ -14,6 +14,7 @@ import { Icon, type IconName } from '@/ui/icon';
 import { useTheme } from '@/lib/theme';
 import { Screen } from '@/ui/screen';
 import { Text } from '@/ui/text';
+import { openLegal } from '@/features/legal';
 
 export default function Profile() {
   const { t, language, theme, setLanguage, setTheme } = useSettings();
@@ -51,7 +52,11 @@ export default function Profile() {
         <Choice icon="theme" label={t.appearance}><Segments testID="theme" options={[{ id: 'dark', label: t.dark }, { id: 'light', label: t.light }, { id: 'system', label: t.auto }]} value={theme} onChange={changeTheme} /></Choice>
         <Row icon="bell" title={t.notifications} onPress={() => router.push('/notifications')} />
       </Group>
-      <Group title={t.support}><Row testID="help" icon="help" title={t.help} onPress={() => router.push('/help')} /></Group>
+      <Group title={t.support}>
+        <Row testID="help" icon="help" title={t.help} onPress={() => router.push('/help')} />
+        <Row testID="terms" icon="document" title={t.terms} onPress={() => openLegal('terms')} />
+        <Row testID="privacy" icon="lock" title={t.privacy} onPress={() => openLegal('privacy')} />
+      </Group>
       <Group title={t.account}>
         {me && <Row testID="sign-in-number" icon="phone" title={t.signInNumberTitle} sub={f.mobile(me.mobile)} value={t.change} onPress={() => router.push('/change-sign-in-number')} />}
         <Row testID="sign-out" icon="signOut" title={t.signOut} danger onPress={() => void leave()} />

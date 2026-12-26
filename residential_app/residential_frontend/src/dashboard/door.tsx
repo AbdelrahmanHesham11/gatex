@@ -1,22 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { useLook } from '../lib/language';
 import { useAction, useSession } from '../lib/query';
+import { Door } from '../ui/door';
 import { Button, Failure, Input } from '../ui/kit';
 
-function Door({ title, about, children }: { title: string; about: string; children: ReactNode }) {
-  const { t, lang, setLang } = useLook();
-  useEffect(() => { document.title = `${title} · GateX`; }, [title]);
-  return (
-    <main className="door"><div>
-      <div className="row between"><strong>GateX</strong><Button look="plain" icon="globe" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{t('العربية', 'English')}</Button></div>
-      <div className="stack tight"><h1>{title}</h1><p className="muted">{about}</p></div>
-      {children}
-    </div></main>
-  );
-}
 /** After signing in: nothing from the person before may stay. */
 function useEnter() {
   const all = useQueryClient(), go = useNavigate();

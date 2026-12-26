@@ -11,6 +11,7 @@ import { ask } from '@/ui/ask';
 import { Avatar, Button, Detail, ErrorNote, Group } from '@/ui/basics';
 import { Load, Screen } from '@/ui/screen';
 import { Text } from '@/ui/text';
+import { offerPush } from '@/features/offer-push';
 import { PassTag } from '@/features/pass';
 
 export default function PassScreen() {
@@ -29,7 +30,7 @@ function Pass({ p }: { p: PassPage }) {
   const today = p.visit_date <= f.today;
   const guest = firstName(p.guest_name);
 
-  const share = () => void Share.share({ message: t.shareText(guest, f.day(p.visit_date), p.share_url) }).catch(() => {});
+  const share = () => void Share.share({ message: t.shareText(guest, f.day(p.visit_date), p.share_url) }).then(() => offerPush(t, guest)).catch(() => {});
   async function cancel() {
     if (!(await ask({ title: t.cancelPassAsk, body: t.cancelPassBody(guest), yes: t.cancelPass, no: t.keepIt, danger: true }))) return;
     if (await run(() => api.post(`/v1/passes/${p.id}/cancel`))) await refresh('/v1/passes');

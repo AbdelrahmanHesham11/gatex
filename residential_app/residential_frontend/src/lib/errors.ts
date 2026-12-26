@@ -17,7 +17,6 @@ export function explain(error: unknown, t: T): string {
     case 'more_than_remaining': return t("That's more than what is left to pay.", 'المبلغ أكبر من المتبقي.');
     case 'pass_is_final': return t("This pass was used or cancelled, or its day is over.", 'تم استخدام هذا التصريح أو إلغاؤه، أو انتهى يومه.');
     case 'still_used': return t('Apartments, news or older figures still use this, so it can only be renamed.', 'لا تزال شقق أو أخبار أو أرقام سابقة مرتبطة به، فيمكن تغيير اسمه فقط.');
-    case 'gate_has_guards': return t('Guards work at this gate. Move them to another gate first, in Team and permissions.', 'يعمل حراس على هذه البوابة. انقلهم إلى بوابة أخرى أولًا من الفريق والصلاحيات.');
     case 'too_many_lines': return t('More than 20,000 lines. Choose fewer days.', 'أكثر من 20,000 سطر. اختر أيامًا أقل.');
     case 'too_many_questions': return t('100 questions at most.', 'الحد الأقصى 100 سؤال.');
     case 'file_not_table': return t("This file can't be read. Save it as .xlsx or .csv and choose it again.", 'تعذرت قراءة الملف. احفظه بصيغة ‎.xlsx أو ‎.csv ثم اختره مرة أخرى.');

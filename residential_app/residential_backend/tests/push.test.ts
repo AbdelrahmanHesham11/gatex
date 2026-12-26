@@ -64,7 +64,7 @@ const PASS = "INSERT INTO guest_passes (share_code, compound_id, unit_id, create
 test("a guest arrives: the right person's phone, once, in their language", async () => {
   await sql("UPDATE users SET language = 'ar' WHERE id = 1");
   const [pass] = await sql(PASS);
-  await sql("SELECT scan_guest_pass($1, 1, 4)", [pass.share_code]);
+  await sql("SELECT scan_guest_pass($1, 1)", [pass.share_code]);
   await Promise.all([run("minute"), run("minute"), run("minute")]); // three jobs at the same moment
   await run("minute");
   assert.deepEqual(sent.map((m) => [m.to, m.title, m.priority, m.data.link]), [[token("omar"), "وصول Sara", "high", `/passes/${pass.id}`]]);

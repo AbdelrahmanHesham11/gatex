@@ -194,3 +194,17 @@ a.tile:hover { background: var(--row-hover); }
 .tight th:first-child, .tight td:first-child { padding-inline-start: 18px; }
 .tight .input { min-width: 0 !important; width: 100%; }
 .tight table { min-width: 860px; }
+
+/* pages for guests, mostly on a phone */
+.guest { font-size: 16px; }
+.guest h1 { font-size: 26px; overflow-wrap: anywhere; }
+.guest h2 { font-size: 18px; margin-top: 10px; }
+.guest .btn { min-height: 48px; font-size: 15px; }
+.guest .note { font-size: 15px; }
+.guest a:not(.btn) { text-decoration: underline; }
+.guest ul, .guest ol { margin: 0; padding-inline-start: 1.3em; display: grid; gap: 8px; }
+.guest ul { list-style: disc; }
+.guest.long { place-items: start center; }
+.guest.long > div { width: min(680px, 100%); }
+.qr { justify-self: center; padding: 20px; border-radius: 20px; background: #FFFFFF; line-height: 0; }
+.qr.off { opacity: .25; }

@@ -7,6 +7,9 @@ import { CodeField } from '@/ui/form';
 import { Screen } from '@/ui/screen';
 import { Text } from '@/ui/text';
 
+/** Turn on once the backend has an SMS company (`sender` in lib/codes.ts there). Until then SMS always fails. */
+const smsReady: boolean = false;
+
 /** Enter the 6 digits. Used to sign in, to change a number and to delete the account. */
 export function CodeStep({ title, body, action, danger, send, confirm, back }: {
   title: string; body: string; action: string; danger?: boolean; send: (channel: 'whatsapp' | 'sms') => Promise<unknown>; confirm: (code: string) => Promise<unknown>; back?: { label: string; run: () => void };
@@ -42,7 +45,7 @@ export function CodeStep({ title, body, action, danger, send, confirm, back }: {
           ? <Text kind="sub">{t.resendIn(`0:${String(left).padStart(2, '0')}`)}</Text>
           : <View style={{ alignItems: 'flex-start' }}>
               <Button small kind="text" label={t.resend} busy={again.busy} onPress={() => void resend('whatsapp')} />
-              <Button small kind="text" label={t.resendSms} disabled={again.busy} onPress={() => void resend('sms')} />
+              {smsReady && <Button small kind="text" label={t.resendSms} disabled={again.busy} onPress={() => void resend('sms')} />}
             </View>}
         {back && <View style={{ alignItems: 'flex-start' }}><Button small kind="text" label={back.label} onPress={back.run} /></View>}
       </View>

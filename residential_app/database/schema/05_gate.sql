@@ -96,13 +96,11 @@ CREATE TABLE gate_entries (
   person_name   text NOT NULL,                 -- as it was at that moment
   member_id     bigint REFERENCES unit_members,
   guest_pass_id bigint REFERENCES guest_passes,
-  guard_id      bigint REFERENCES staff,
   PRIMARY KEY (occurred_at, id),
   FOREIGN KEY (compound_id, gate_id) REFERENCES gates (compound_id, id),
   FOREIGN KEY (compound_id, unit_id) REFERENCES units (compound_id, id),
   FOREIGN KEY (unit_id, residency_id) REFERENCES residencies (unit_id, id),
-  CHECK (accepted = (reject_reason IS NULL)),
-  FOREIGN KEY (compound_id, guard_id) REFERENCES staff (compound_id, id)
+  CHECK (accepted = (reject_reason IS NULL))
 ) PARTITION BY RANGE (occurred_at);
 -- No index on names: a search covers one compound and a date range, which the first index already narrows.
 CREATE INDEX gate_entries_list_ix ON gate_entries (compound_id, occurred_at DESC, id DESC);
@@ -110,18 +108,15 @@ CREATE INDEX gate_entries_unit_ix ON gate_entries (unit_id, occurred_at DESC);
 CREATE INDEX gate_entries_home_ix ON gate_entries (residency_id, occurred_at DESC);
 CREATE INDEX gate_entries_pass_ix ON gate_entries (guest_pass_id) WHERE guest_pass_id IS NOT NULL;
 
--- Guard scans a guest pass. One statement decides, so two gates can't both accept it.
-CREATE FUNCTION scan_guest_pass(p_code text, p_gate bigint, p_guard bigint)
+-- A guest pass is used at a gate. One statement decides, so two gates can't both accept it.
+-- No account may call this yet: that belongs to the connection with the outside gate system.
+CREATE FUNCTION scan_guest_pass(p_code text, p_gate bigint)
 RETURNS TABLE (accepted boolean, reject_reason text, guest_name text, unit_number text)
 LANGUAGE plpgsql AS $$
 #variable_conflict use_column
 DECLARE p guest_passes; g gates; v_today date; v_reason text; v_unit text;
 BEGIN
   SELECT * INTO STRICT g FROM gates WHERE id = p_gate;
-  IF NOT EXISTS (SELECT 1 FROM staff s WHERE s.id = p_guard AND s.compound_id = g.compound_id
-                  AND s.kind = 'guard' AND s.status = 'active') THEN
-    RAISE EXCEPTION 'not_a_guard_here' USING ERRCODE = 'P0001';
-  END IF;
   SELECT (now() AT TIME ZONE c.timezone)::date INTO v_today FROM compounds c WHERE c.id = g.compound_id;
   SELECT * INTO p FROM guest_passes gp WHERE gp.share_code = p_code FOR UPDATE;
   v_reason := CASE WHEN NOT FOUND                      THEN 'unknown_code'
@@ -134,9 +129,9 @@ BEGIN
     UPDATE guest_passes gp SET status = 'entered', entered_at = now(), entered_gate_id = g.id WHERE gp.id = p.id;
   END IF;
   INSERT INTO gate_entries (compound_id, gate_id, unit_id, residency_id, kind, accepted, reject_reason,
-                            person_name, guest_pass_id, guard_id)
+                            person_name, guest_pass_id)
   VALUES (g.compound_id, g.id, p.unit_id, p.residency_id, 'guest', v_reason IS NULL, v_reason,
-          coalesce(p.guest_name, 'Unknown'), p.id, p_guard);
+          coalesce(p.guest_name, 'Unknown'), p.id);
   SELECT u.number INTO v_unit FROM units u WHERE u.id = p.unit_id;
   RETURN QUERY SELECT v_reason IS NULL, v_reason, p.guest_name, v_unit;
 END $$;
