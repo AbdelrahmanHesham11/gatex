@@ -76,9 +76,9 @@ describe("employees sign in", () => {
     assert.equal((await call("GET", "/me", r.cookie)).status, 401);
   });
   test("a wrong password and an unknown email get the same answer", async () => {
-    const [x, y, guard] = await Promise.all(["ma@gatex.test", "nobody@gatex.test", "guard@gatex.test"].map((email) => call("POST", "/auth/sign-in", undefined, { email, password: "wrong" })));
+    const [x, y] = await Promise.all(["ma@gatex.test", "nobody@gatex.test"].map((email) => call("POST", "/auth/sign-in", undefined, { email, password: "wrong" })));
     assert.deepEqual([x.status, x.json.error.code], [422, "wrong_password"]);
-    assert.deepEqual([y.status, y.json.error.code, guard.status], [422, "wrong_password", 422]);
+    assert.deepEqual([y.status, y.json.error.code], [422, "wrong_password"]);
   });
   test("a link works once, and only one is sent in 5 minutes", async () => {
     await sql("DELETE FROM staff_links");
@@ -277,9 +277,8 @@ describe("the work", () => {
   });
   test("team and maintenance", async () => {
     const add = (body: object) => ok("POST", "/team", a, body);
-    const gates = (await ok("GET", "/me", a)).gates;
     const tech = await add({ kind: "technician", full_name: "Hassan Ali", mobile: "+201000000401", skills: ["plumbing"] });
-    await add({ kind: "guard", full_name: "Mostafa", mobile: "+201000000402", gate_id: gates[0].id });
+    assert.equal((await call("POST", "/team", a, { kind: "guard", full_name: "Mostafa", mobile: "+201000000402", gate_id: 1 })).status, 422); // there are no guards
     const [{ id: job }] = await sql("INSERT INTO maintenance_requests (compound_id, unit_id, user_id, category, description) VALUES (1, 1, 1, 'plumbing', 'The tap leaks') RETURNING id::int");
     await refused("choose_a_technician", "PATCH", `/maintenance/${job}`, a, { action: "close" });
     assert.equal((await ok("GET", `/maintenance/${job}`, a)).technicians[0].id, tech.id);
@@ -433,7 +432,6 @@ describe("the work", () => {
     const byName = (list: any[], name: string) => list.find((x) => x.name === name).id;
     await refused("still_used", "PATCH", "/settings", a, { change: "remove", what: "area", id: byName(s.areas, "A") });
     await refused("still_used", "PATCH", "/settings", a, { change: "remove", what: "type", id: byName(s.types, "Ap") });
-    await refused("gate_has_guards", "PATCH", "/settings", a, { change: "remove", what: "gate", id: byName(s.gates, "Main") });
     for (const [what, id] of [["area", byName(s.areas, "Villas")], ["type", byName(s.types, "Villa")], ["gate", byName(s.gates, "North")], ["question", s.questions[0].id]]) {
       assert.equal((await call("PATCH", "/settings", b, { change: "remove", what, id })).status, 404);
       await set({ change: "remove", what, id });

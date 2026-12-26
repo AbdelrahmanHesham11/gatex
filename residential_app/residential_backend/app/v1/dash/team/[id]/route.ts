@@ -10,7 +10,6 @@ const body = z.discriminatedUnion("change", [
   object({ change: z.literal("role"), role_id: id }),
   object({ change: z.literal("permissions"), can: z.partialRecord(pages, z.union([z.literal(1), z.literal(2)])) }), // the complete list
   object({ change: z.literal("skills"), skills }),
-  object({ change: z.literal("gate"), gate_id: id }),
   object({ change: z.literal("access"), on: z.boolean() }),
 ]);
 
@@ -30,14 +29,9 @@ export const PATCH = dash("team", 2, { ...byId, body }, async ({ db, staff, para
     }
     return;
   }
-  if (body.change === "skills") {
-    if (person.kind !== "technician") throw new ApiError(409, "not_a_technician");
-    await db("DELETE FROM staff_skills WHERE staff_id = $1", [params.id]);
-    for (const s of new Set(body.skills)) await db("INSERT INTO staff_skills (staff_id, category) VALUES ($1, $2)", [params.id, s]);
-  } else {
-    if (person.kind !== "guard") throw new ApiError(409, "not_a_guard");
-    await db("UPDATE staff SET gate_id = $2 WHERE id = $1", [params.id, body.gate_id]);
-  }
-  await log(db, staff, "settings_team", body.change === "skills" ? "Changed a technician's work" : "Changed a guard's gate", person.full_name);
+  if (person.kind !== "technician") throw new ApiError(409, "not_a_technician");
+  await db("DELETE FROM staff_skills WHERE staff_id = $1", [params.id]);
+  for (const s of new Set(body.skills)) await db("INSERT INTO staff_skills (staff_id, category) VALUES ($1, $2)", [params.id, s]);
+  await log(db, staff, "settings_team", "Changed a technician's work", person.full_name);
 });
 export { OPTIONS };

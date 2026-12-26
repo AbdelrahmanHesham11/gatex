@@ -5,11 +5,11 @@ insert into areas(compound_id,name) values(1,'A'),(2,'A');insert into unit_types
 insert into gates(compound_id,name) values(1,'Main'),(2,'Main');
 insert into units(compound_id,area_id,unit_type_id,number) values(1,1,1,'A1'),(1,1,1,'A2'),(2,2,2,'B1');
 insert into users(mobile) values('+201000000001'),('+201000000002'),('+201000000003'),('+201000000004'),('+201000000005');
--- employees: 1 manager A, 2 manager B, 3 view only A, 4 guard A, 5 technician B
-insert into staff(compound_id,kind,full_name,email,mobile,role_id,gate_id,status,password_hash) values
- (1,'office','ManA','ma@x.y',null,1,null,'active','h'),(2,'office','ManB','mb@x.y',null,1,null,'active','h'),
- (1,'office','ViewA','va@x.y',null,5,null,'active','h'),(1,'guard','GuardA',null,'+201555555551',null,1,'active',null),
- (2,'technician','TechB',null,'+201555555552',null,null,'active',null);
+-- employees: 1 manager A, 2 manager B, 3 view only A, 4 technician A, 5 technician B
+insert into staff(compound_id,kind,full_name,email,mobile,role_id,status,password_hash) values
+ (1,'office','ManA','ma@x.y',null,1,'active','h'),(2,'office','ManB','mb@x.y',null,1,'active','h'),
+ (1,'office','ViewA','va@x.y',null,5,'active','h'),(1,'technician','TechA',null,'+201555555551',null,'active',null),
+ (2,'technician','TechB',null,'+201555555552',null,'active',null);
 insert into admins(full_name,email,password_hash,totp_secret,is_super,status) values('Root','r@g.x','h','s',true,'active');
 -- user1 owns A1, user2 owns A2 (neighbour), user3 owns B1, user4 driver in A1
 select add_owner(1,1,'Omar','+201000000001',1),add_owner(2,2,'Nada','+201000000002',1),add_owner(3,3,'Bob','+201000000003',2);

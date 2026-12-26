@@ -5,7 +5,7 @@ import type { Db } from "./db";
 
 const SECONDS = 60;
 
-/** What the QR shows. A guard's scan repeats the same sum, so a screenshot is useless a minute later. */
+/** What the QR shows. The gate's check repeats the same sum, so a screenshot is useless a minute later. */
 export function codeAt(secret: Buffer, memberId: number, step: number): string {
   const claim = `D1.${memberId}.${step}`;
   return `${claim}.${hmac(secret, claim).toString("base64url").slice(0, 22)}`;

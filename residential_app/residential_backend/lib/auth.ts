@@ -13,7 +13,7 @@ export interface User {
 }
 
 const ISSUER = "gatex";
-const AUDIENCE = "gatex-resident"; // tokens for technicians and guards will use another one
+const AUDIENCE = "gatex-resident"; // says who the token is for
 const ACCESS_MINUTES = 15;
 const secure = process.env.NODE_ENV === "production";
 /** With __Host- a browser only accepts the cookie over HTTPS and never from another subdomain. */

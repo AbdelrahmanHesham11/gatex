@@ -15,10 +15,9 @@ do $$begin execute gp('m',1,2); execute gp('n',1,2); end$$;
 update guest_passes set status='cancelled',cancelled_at=now(),cancelled_by_staff=1,reason_code='pass.security' where share_code like 'mx%';
 select works('a pass after management cancelled one',gp('o',1,2));
 select blocked('moving a pass to another day','update guest_passes set visit_date=visit_date+1 where id=1');
-select is_true('first scan is accepted',(select accepted from scan_guest_pass('codecodecodecodecode1',1,4)));
-select is_true('second scan is refused',(select reject_reason='already_used' from scan_guest_pass('codecodecodecodecode1',1,4)));
-select is_true('pass of another compound is refused',(select reject_reason='wrong_compound' from scan_guest_pass('codecodecodecodecode3',1,4)));
-select blocked('guard scans at a gate of another compound','select scan_guest_pass(''codecodecodecodecode3'',2,4)');
+select is_true('first scan is accepted',(select accepted from scan_guest_pass('codecodecodecodecode1',1)));
+select is_true('second scan is refused',(select reject_reason='already_used' from scan_guest_pass('codecodecodecodecode1',1)));
+select is_true('pass of another compound is refused',(select reject_reason='wrong_compound' from scan_guest_pass('codecodecodecodecode3',1)));
 
 -- Bookings
 select works('book 6 people',bk(3,'10:00',6)); select blocked('book 7 people when 6 is the most',bk(3,'10:00',7));

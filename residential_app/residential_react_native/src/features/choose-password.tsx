@@ -10,6 +10,7 @@ import { PasswordField, PhoneField, toMobile } from '@/ui/form';
 import { Screen } from '@/ui/screen';
 import { Text } from '@/ui/text';
 import { CodeStep } from './code-step';
+import { TermsLine } from './legal';
 
 /** Number, password twice, then the code. For a new account and for a forgotten password. */
 export function ChoosePassword({ title, body, passwordLabel, terms, mobile: known = '' }: { title: string; body: string; passwordLabel: string; terms?: boolean; mobile?: string }) {
@@ -46,7 +47,7 @@ export function ChoosePassword({ title, body, passwordLabel, terms, mobile: know
     <Screen
       footer={<>
         <Button testID="send-code" label={t.sendCode} onPress={() => void next()} busy={busy} disabled={!ready} />
-        {terms && <Text kind="small" center>{t.termsLine}</Text>}
+        {terms && <TermsLine />}
       </>}>
       <Text kind="hero">{title}</Text>
       <Text color="text2">{body}</Text>

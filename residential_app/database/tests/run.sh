@@ -42,7 +42,7 @@ ok() { [ "$2" = "$3" ] && echo "PASS true     $1" || echo "FAIL not true  $1 (ex
   echo "select verify_otp('+201000000001','sign_in','\\x01');" > "$tmp/otp.sql"
   echo "select start_password_check('ma@x.y','9.9.9.9');" > "$tmp/pw.sql"
   echo "do \$\$begin insert into guest_passes(share_code,compound_id,unit_id,created_by,guest_name,visit_date) values(gen_random_uuid(),1,1,1,'Guest',current_date+5); exception when raise_exception then null; end\$\$;" > "$tmp/pass.sql"
-  echo "do \$\$begin perform scan_guest_pass('codecodecodecodecode2',1,4); end\$\$;" > "$tmp/scan.sql"
+  echo "do \$\$begin perform scan_guest_pass('codecodecodecodecode2',1); end\$\$;" > "$tmp/scan.sql"
   printf '%s\n' '\set s random(1,40)' '\set r random(1,5)' "update staff set role_id=:r where email='s'||:s||'@x.y';" > "$tmp/ra.sql"
   printf '%s\n' '\set r random(1,5)' '\set p random(2,6)' '\set l random(1,2)' "insert into role_permissions values(:r,(enum_range(null::dash_page))[:p],:l) on conflict(role_id,page) do update set level=excluded.level;" > "$tmp/rb.sql"
   printf '%s\n' '\set r random(1,5)' '\set p random(2,6)' "delete from role_permissions where role_id=:r and page=(enum_range(null::dash_page))[:p];" > "$tmp/rc.sql"

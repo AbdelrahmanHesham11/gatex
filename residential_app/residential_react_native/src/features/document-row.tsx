@@ -20,7 +20,7 @@ export function DocumentRow({ title, done, onUploaded, testID }: { title: string
     const picked = await pickFile(title, { files: true });
     if (!picked || picked === 'remove') return;
     setBusy(true);
-    try { onUploaded(await upload(picked), picked.name); } catch (error) { say(text(error)); } finally { setBusy(false); }
+    try { onUploaded(await upload(picked), picked.name); } catch (error) { reportError(error); say(text(error)); } finally { setBusy(false); }
   }
   return (
     <Row

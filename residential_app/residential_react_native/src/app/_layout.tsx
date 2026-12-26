@@ -1,3 +1,4 @@
+import { CatchCrashes } from '@/lib/crashes'; // first, so that it also hears about errors while the rest loads
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Fraunces_400Regular } from '@expo-google-fonts/fraunces/400Regular';
 import { NotoNaskhArabic_500Medium } from '@expo-google-fonts/noto-naskh-arabic/500Medium';
@@ -14,17 +15,22 @@ import { listenToPush, registerPush } from '@/lib/push';
 import { useReturning, useSignedIn } from '@/lib/session';
 import { SettingsProvider, useSettings } from '@/lib/settings';
 import { ios, useTheme } from '@/lib/theme';
+import { useTooOld } from '@/lib/version';
 import { Overlays } from '@/ui/ask';
 import { Button } from '@/ui/basics';
 import { useBar } from '@/ui/header';
 import { Load, Screen } from '@/ui/screen';
+import { Crashed } from '@/features/crashed';
+import { UpdateApp } from '@/features/update';
 
 void SplashScreen.preventAutoHideAsync();
 
 export default function Root() {
   return (
     <QueryClientProvider client={queries}>
-      <SettingsProvider><App /></SettingsProvider>
+      <SettingsProvider>
+        <CatchCrashes fallback={({ resetError }) => <Crashed again={resetError} />}><App /></CatchCrashes>
+      </SettingsProvider>
     </QueryClientProvider>
   );
 }
@@ -34,6 +40,7 @@ function App() {
   const { t } = useSettings();
   const [fonts, fontError] = useFonts({ Fraunces: Fraunces_400Regular, NotoNaskhArabic: NotoNaskhArabic_500Medium });
   const signedIn = useSignedIn();
+  const tooOld = useTooOld();
   const me = useMe();
   const inside = signedIn && activeUnits(me.data).length > 0;
   const ready = (fonts || fontError) && (!signedIn || me.data || me.error);
@@ -52,7 +59,7 @@ function App() {
   return (
     <ThemeProvider value={theme}>
       <View style={{ flex: 1, backgroundColor: c.bg }}>
-        {signedIn && !me.data
+        {tooOld ? <UpdateApp /> : signedIn && !me.data
           ? <Screen top footer={<Button kind="text" label={t.signOut} onPress={() => void signOut()} />}><Load of={me}>{() => null}</Load></Screen>
           : <Screens signedIn={signedIn} inside={inside} />}
         <Overlays />

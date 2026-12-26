@@ -1,4 +1,5 @@
 import { Linking } from 'react-native';
+import { reportError } from '@/lib/crashes';
 import { CameraOff, pick, type Picked, type Source } from '@/lib/files';
 import { useT } from '@/lib/settings';
 import { ask, choose, say } from '@/ui/ask';
@@ -18,7 +19,10 @@ export function usePickFile() {
     } catch (error) {
       if (error instanceof CameraOff) {
         if (await ask({ title: t.takePhoto, body: t.cameraOff, yes: t.openSettings, no: t.cancel })) void Linking.openSettings();
-      } else say(t.errors.not_valid);
+      } else {
+        reportError(error);
+        say(t.errors.not_valid);
+      }
       return null;
     }
   };

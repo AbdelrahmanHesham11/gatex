@@ -109,8 +109,6 @@ BEGIN PERFORM require_permission(p_staff, NULL, 'profile_changes', (SELECT compo
 CREATE FUNCTION staff_approve_transfer(p_staff bigint, p_admin bigint, p_id bigint) RETURNS bigint LANGUAGE plpgsql AS $$
 BEGIN PERFORM require_permission(p_staff, p_admin, 'access_requests', (SELECT compound_id FROM ownership_transfers WHERE id = p_id));
   RETURN approve_transfer(p_id, p_staff, p_admin); END $$;
-CREATE FUNCTION guard_scan(p_guard bigint, p_gate bigint, p_code text) RETURNS TABLE (accepted boolean, reject_reason text, guest_name text, unit_number text) LANGUAGE plpgsql AS $$
-BEGIN PERFORM check_caller(p_guard, NULL); RETURN QUERY SELECT * FROM scan_guest_pass(p_code, p_gate, p_guard); END $$;
 CREATE FUNCTION my_remove_member(p_member bigint) RETURNS void LANGUAGE plpgsql AS $$      -- myself, or someone in my household
 BEGIN
   PERFORM 1 FROM unit_members t JOIN unit_members me ON me.residency_id = t.residency_id
@@ -290,8 +288,8 @@ BEGIN
 END $$;
 GRANT INSERT ON access_request_events, maintenance_events, transfer_answers, unit_import_rows, staff_skills TO gatex_dash;
 GRANT DELETE ON help_questions, staff_skills, unit_import_rows TO gatex_dash;
-GRANT SELECT (id, compound_id, kind, status, full_name, job_title, email, mobile, role_id, gate_id, photo_file_id, language, theme, last_sign_in_at, created_at) ON staff TO gatex_dash;
-GRANT UPDATE (full_name, job_title, photo_file_id, language, theme, gate_id, status) ON staff TO gatex_dash;
+GRANT SELECT (id, compound_id, kind, status, full_name, job_title, email, mobile, role_id, photo_file_id, language, theme, last_sign_in_at, created_at) ON staff TO gatex_dash;
+GRANT UPDATE (full_name, job_title, photo_file_id, language, theme, status) ON staff TO gatex_dash;
 CREATE POLICY dash_compound ON compounds TO gatex_dash USING (id = (SELECT my_staff_compound())) WITH CHECK (id = (SELECT my_staff_compound()));
 GRANT SELECT, UPDATE (office_phone, office_address, security_phone, email, office_hours, fee_due_day) ON compounds TO gatex_dash;
 CREATE POLICY dash_reasons ON decision_reasons FOR SELECT TO gatex_dash USING (true);
@@ -315,7 +313,7 @@ GRANT SELECT, INSERT (storage_key, content_type, size_bytes, uploaded_by_staff_i
 CREATE POLICY dash_logins ON login_changes FOR SELECT TO gatex_dash USING (EXISTS (SELECT 1 FROM unit_members m WHERE m.user_id = login_changes.user_id AND m.status = 'active'));
 GRANT SELECT ON login_changes TO gatex_dash;
 GRANT EXECUTE ON FUNCTION staff_add_owner, staff_start_rental, staff_end_residency, staff_remove_member, staff_remove_unit, staff_close_slot, staff_approve_login,
-  staff_stop_login, staff_approve_transfer, guard_scan, add_facility, add_employee, assign_role, set_permission, dash_overview, count_waiting TO gatex_dash;
+  staff_stop_login, staff_approve_transfer, add_facility, add_employee, assign_role, set_permission, dash_overview, count_waiting TO gatex_dash;
 GRANT SELECT ON fee_balances TO gatex_dash;
 
 -- 7d. GateX admins work across compounds, so rows aren't limited, but secrets and residents' private data are left out.
@@ -325,7 +323,7 @@ DO $$ DECLARE t text; BEGIN
     EXECUTE format('CREATE POLICY admin_all ON %I TO gatex_admin USING ((SELECT actor(''admin'')) IS NOT NULL) WITH CHECK ((SELECT actor(''admin'')) IS NOT NULL)', t);
     IF t NOT IN ('staff','admins') THEN EXECUTE format('GRANT SELECT ON %I TO gatex_admin', t); END IF;
   END LOOP; END $$;
-GRANT SELECT (id, compound_id, kind, status, full_name, job_title, email, mobile, role_id, gate_id, last_sign_in_at) ON staff TO gatex_admin;
+GRANT SELECT (id, compound_id, kind, status, full_name, job_title, email, mobile, role_id, last_sign_in_at) ON staff TO gatex_admin;
 GRANT SELECT (id, full_name, email, is_super, role_id, status, language, last_sign_in_at) ON admins TO gatex_admin;
 GRANT INSERT, UPDATE ON areas, unit_types, gates, facilities TO gatex_admin;
 GRANT EXECUTE ON FUNCTION facility_hours_ok TO gatex_dash, gatex_admin;

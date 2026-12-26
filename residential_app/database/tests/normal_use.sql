@@ -28,7 +28,7 @@ select works('manager: reject a request','update access_requests set status=''re
 select works('manager: write a post','insert into posts(compound_id,kind,status,title_en,body_en,title_ar,body_ar,author_staff_id,published_at) values(1,''announcement'',''published'',''t'',''b'',''t'',''b'',1,now())');
 select works('manager: record an office payment','insert into payments(compound_id,service_fee_id,amount,method,status,recorded_by,paid_at) values(1,1,500,''office'',''succeeded'',1,now())');
 select works('manager: close an hour','select staff_close_slot(1,1,current_date+2,''10:00'',''booking.repairs'')');
-select works('manager: add an employee','select add_employee(1,null,1,''office'',''New'',''new@x.y'',null,2,null,''tok'')');
+select works('manager: add an employee','select add_employee(1,null,1,''office'',''New'',''new@x.y'',null,2,''tok'')');
 select works('manager: approve ID check','select staff_approve_login(1,1)');
 select works('manager: approve a request','select decide_access(1,null,1,1,null,null)');
 select works('manager: reject a request with a reason','select decide_access(1,null,1,null,''access.unreadable'',null)');
@@ -38,9 +38,6 @@ select works('manager: import apartments','select 1 where not exists(select 1 fr
 select works('manager: turn an alert off','insert into staff_alert_settings values(1,''new_request'',false)');
 select works('manager: cancel a guest pass','update guest_passes set status=''cancelled'',cancelled_at=now(),cancelled_by_staff=1,reason_code=''pass.security'' where id=1');
 select works('manager: change the office hours','update compounds set office_phone=''19888'' where id=1');
-
--- AS gatex_dash staff:4
-select works('guard: scan a pass','select 1 from guard_scan(4,1,''codecodecodecodecode1'') where accepted or reject_reason is not null');
 
 -- AS gatex_admin admin:1
 select works('admin: new compound','select create_compound(1,''C'',''M'',''m@c.c'',''t1'')');

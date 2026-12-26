@@ -28,6 +28,7 @@ export WHATSAPP_PORT=$(free) API_PORT=$(free) EXPO_PORT=$(free) RESEND_PORT=$(fr
 export RESEND_API_URL="http://127.0.0.1:$RESEND_PORT" RESEND_API_KEY=resend-test EMAIL_FROM="GateX <no-reply@gatex.test>"
 export EXPO_ACCESS_TOKEN=expo-test EXPO_PROJECT=@gatex/resident EXPO_PUSH_URL="http://127.0.0.1:$EXPO_PORT" PUSH_ROUNDS=1
 export WHATSAPP_API_URL="http://127.0.0.1:$WHATSAPP_PORT" WHATSAPP_PHONE_ID=1 WHATSAPP_TOKEN=test WHATSAPP_TEMPLATE=sign_in_code
+export OLDEST_IOS_APP=1.10.0 OLDEST_ANDROID_APP=typo
 export API_LOG=$tmp/api.log API_URL=http://127.0.0.1:$API_PORT
 
 if [ "${1:-}" = cloudflare ]; then
@@ -38,7 +39,7 @@ if [ "${1:-}" = cloudflare ]; then
     const c=JSON.parse(fs.readFileSync("wrangler.jsonc","utf8").replace(/^\s*\/\/.*$/gm,""));
     delete c.routes; delete c.placement;
     c.hyperdrive=[["DB_AUTH",e.DB_AUTH_URL],["DB_APP",e.DB_APP_URL],["DB_DASH",e.DB_DASH_URL],["DB_JOBS",e.DB_JOBS_URL]].map(([binding,u])=>({binding,id:binding,localConnectionString:u.replace("@",":x@")}));
-    c.vars={}; for (const k of ["JWT_KEY","ACTOR_KEY","CODE_KEY","PASSWORD_KEY","DIGITAL_ID_KEY","WEB_ORIGINS","WEB_URL","WHATSAPP_API_URL","WHATSAPP_PHONE_ID","WHATSAPP_TOKEN","WHATSAPP_TEMPLATE","EXPO_ACCESS_TOKEN","EXPO_PROJECT","EXPO_PUSH_URL","PUSH_ROUNDS","RESEND_API_URL","RESEND_API_KEY","EMAIL_FROM"]) c.vars[k]=e[k];
+    c.vars={}; for (const k of ["JWT_KEY","ACTOR_KEY","CODE_KEY","PASSWORD_KEY","DIGITAL_ID_KEY","WEB_ORIGINS","WEB_URL","WHATSAPP_API_URL","WHATSAPP_PHONE_ID","WHATSAPP_TOKEN","WHATSAPP_TEMPLATE","EXPO_ACCESS_TOKEN","EXPO_PROJECT","EXPO_PUSH_URL","PUSH_ROUNDS","RESEND_API_URL","RESEND_API_KEY","EMAIL_FROM","OLDEST_IOS_APP","OLDEST_ANDROID_APP"]) c.vars[k]=e[k];
     fs.writeFileSync("wrangler.test.jsonc",JSON.stringify(c));'
   npx wrangler dev -c wrangler.test.jsonc --port "$API_PORT" --ip 127.0.0.1 --persist-to "$tmp/state" > "$API_LOG" 2>&1 &
 else

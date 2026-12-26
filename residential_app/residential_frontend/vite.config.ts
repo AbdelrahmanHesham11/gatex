@@ -2,8 +2,9 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 
 export default defineConfig(({ command, mode }) => {
-  const api = loadEnv(mode, process.cwd()).VITE_API_URL;
+  const { VITE_API_URL: api, VITE_SUPPORT_EMAIL: email } = loadEnv(mode, process.cwd());
   if (command === 'build' && !/^https:\/\/[^/]+$/.test(api ?? '')) throw new Error('Set VITE_API_URL to the https address of the API, without a / at the end');
+  if (command === 'build' && !email?.includes('@')) throw new Error('Set VITE_SUPPORT_EMAIL: people write to it to delete their account');
   return {
     plugins: [react(), {
       // The published page may load only its own files and talk only to our API

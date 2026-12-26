@@ -1,15 +1,17 @@
-import { focusManager, onlineManager, QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { focusManager, onlineManager, QueryCache, QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as Network from 'expo-network';
 import { useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { api, ApiError, forgetTokens, OfflineError } from './api';
+import { reportError } from './crashes';
 import { session, useSignedIn } from './session';
 import { useT } from './settings';
 import type { Me, MyUnit, Unit } from './types';
 
 export const queries = new QueryClient({
+  queryCache: new QueryCache({ onError: reportError }),
   defaultOptions: {
     queries: {
       staleTime: 20_000,
@@ -98,6 +100,7 @@ export function useAction() {
       return { value };
     } catch (e) {
       if (__DEV__) console.log('action failed', e);
+      reportError(e);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setError(text(e));
       return null;

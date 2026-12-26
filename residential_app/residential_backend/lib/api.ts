@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { connection, type NextRequest } from "next/server";
 import { z } from "zod";
+import { checkAppVersion } from "./app-version";
 import { allowedOrigin, whoIs, type User } from "./auth";
 import { asUser, type Db } from "./db";
 import { ApiError, fromDatabase } from "./errors";
@@ -84,6 +85,7 @@ export function build<P, Q, B, C>(shape: Shape<P, Q, B>, open: (r: NextRequest, 
       origin = allowedOrigin(request);
       const network = networkOf(request);
       await limit("LIMIT_IP", network);
+      checkAppVersion(request);
       const caller = await open(request, network, origin); // who is it? Before anything they sent is read
       user = (caller as { user?: User }).user?.id;
       staff = (caller as { staff?: { id: number } }).staff?.id;

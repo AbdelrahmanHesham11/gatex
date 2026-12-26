@@ -39,7 +39,7 @@ export function Entries() {
           : <><div className="scroll"><table>
             <thead><tr><th>{t('Time', 'الوقت')}</th><th>{t('Name', 'الاسم')}</th><th>{t('Type', 'النوع')}</th><th>{t('Apartment', 'الشقة')}</th><th>{t('Gate', 'البوابة')}</th><th>{t('Result', 'النتيجة')}</th></tr></thead>
             <tbody>{rows.map((e) => (
-              <tr key={e.id}><td className="num" style={{ whiteSpace: 'nowrap' }}>{f.clock(e.occurred_at)}</td><td className="strong"><bdi>{e.person_name}</bdi></td><td>{e.kind === 'guest' ? t('Guest', 'زائر') : t('Resident', 'ساكن')}</td><td>{e.unit ?? '—'}</td><td>{e.gate}{e.guard && <div className="muted small">{e.guard}</div>}</td>
+              <tr key={e.id}><td className="num" style={{ whiteSpace: 'nowrap' }}>{f.clock(e.occurred_at)}</td><td className="strong"><bdi>{e.person_name}</bdi></td><td>{e.kind === 'guest' ? t('Guest', 'زائر') : t('Resident', 'ساكن')}</td><td>{e.unit ?? '—'}</td><td>{e.gate}</td>
                 <td><Tag tone={e.accepted ? 'good' : 'bad'}>{e.accepted ? t('Entered', 'دخل') : t('Refused', 'مرفوض')}</Tag>{e.reject_reason && <div className="muted small">{refusedWhy(e.reject_reason, t)}</div>}</td></tr>))}</tbody></table></div>
             {query.hasNextPage && <div className="empty"><Button busy={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>{t('Show earlier', 'عرض الأقدم')}</Button></div>}</>}</Loaded>
       </div>

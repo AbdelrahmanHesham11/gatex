@@ -1,6 +1,6 @@
 # GateX resident API
 
-Used by the resident app and the resident website. Next.js route handlers, PostgreSQL (the schema is in `../database`), made to run on Cloudflare.
+Used by the resident app, the compound dashboard and the public pages (guest passes). Next.js route handlers, PostgreSQL (the schema is in `../database`), made to run on Cloudflare.
 
 ## Start it on your computer
 
@@ -27,7 +27,7 @@ npm run typecheck
 ## How a request is checked
 
 1. A browser may only call from an address in `WEB_ORIGINS`.
-2. Too many calls from one network are refused.
+2. Too many calls from one network are refused, and so is an app older than `OLDEST_IOS_APP` or `OLDEST_ANDROID_APP`.
 3. **Who is it?** Apps send `Authorization: Bearer <token>`, the website sends its cookie. No valid one: 401, and nothing else is read.
 4. Too many calls from one person are refused.
 5. The input must fit exactly. Unknown fields are refused.
@@ -43,10 +43,11 @@ Start with `homeOf(db, user.id, unitId)` when it is about an apartment. Put valu
 
 - New account or forgotten password: `POST /v1/auth/code`, then `POST /v1/auth/register` with the code and the password. After that, `POST /v1/auth/sign-in` with the number and the password. Both with `"client": "app"`. Keep `refresh_token` in Keychain/Keystore, never in AsyncStorage.
 - The access token lasts 15 minutes. On a 401 call `POST /v1/auth/refresh` and save the **new** refresh token. Each works once: using an old one signs the phone out, so never run two refreshes at the same moment.
+- Send `X-GateX-App: ios/1.4.0` (or `android/…`) with every call. A 426 `update_required` means this version is too old: show the update screen.
 - Errors look like `{"error": {"code": "daily_pass_limit"}, "request_id": "…"}`. Translate the code in the app.
 - Lists are newest first, 30 at a time. Send the last `id` as `before` for more.
 - Turn iPhone HEIC photos into JPEG before `POST /v1/files`. The body is the file itself.
-- Digital ID: show `codes[0].code` as a QR until its `until`, then `codes[1]`, then ask again. The code is `D1.<member>.<minute>.<signature>`; `codeAt` in `lib/digital-id.ts` is what the guards' scan has to repeat.
+- Digital ID: show `codes[0].code` as a QR until its `until`, then `codes[1]`, then ask again. The code is `D1.<member>.<minute>.<signature>`; `codeAt` in `lib/digital-id.ts` is what the gate's check has to repeat.
 
 - Push: send what `getExpoPushTokenAsync` gives you to `PUT /v1/me/push-token` after every sign-in and whenever it changes. Make an Android channel called `default`. Each push carries `data.link`, the same as in `GET /v1/notifications`: open that screen when it is tapped.
 
@@ -188,4 +189,5 @@ Links to choose a password go out by email ([Resend](https://resend.com)). While
 3. `npx wrangler r2 bucket create gatex-files`. Keep it private.
 4. `npx wrangler secret put` for every setting in `.env.example` except the four database addresses and `STORAGE_DIR`.
    For pushes: on expo.dev turn on **Enhanced security for push notifications**, then make the access token.
+   `OLDEST_IOS_APP` and `OLDEST_ANDROID_APP` can wait until an old version has to stop. Set them only after the new version is in the stores.
 5. Add the domain as a route in `wrangler.jsonc`, then `npm run deploy`.

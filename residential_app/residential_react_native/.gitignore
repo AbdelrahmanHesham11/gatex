@@ -17,6 +17,9 @@ expo-env.d.ts
 *.p12
 *.key
 *.mobileprovision
+# Google's secret push key. google-services.json is not secret and belongs in git
+*firebase-adminsdk*.json
+*service-account*.json
 
 # Metro
 .metro-health-check*
