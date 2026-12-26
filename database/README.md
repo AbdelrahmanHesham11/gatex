@@ -55,8 +55,12 @@ hex HMAC-SHA256 of `user:12:<expiry>` with the signing key. Without a valid one,
 | Every hour | `SELECT run_hourly_jobs();` |
 | Every day, after midnight in Cairo | `CALL run_daily_jobs();` |
 
-## Still to do
+## Tests
 
-- Notifications the database writes itself are only in English.
-- `decision_reasons.label_ar` has no Arabic text yet.
-- Admins can approve a sale, but can't upload an owner's signed paper.
+```sh
+database/tests/run.sh       # about 12 seconds; add -v to see every check
+```
+
+It starts its own temporary PostgreSQL 16 server and removes it at the end, so it never touches another database.
+Run it after every change to the schema. It covers attacks through each account, normal use, the business rules, SQL injection
+and many people acting at the same moment. It tests the database only: the API and the apps need their own tests.

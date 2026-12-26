@@ -168,11 +168,12 @@ CREATE TABLE transfer_answers (
   member_id   bigint NOT NULL REFERENCES unit_members,
   accepted    boolean NOT NULL,
   signed_file_id bigint REFERENCES files,     -- the signed paper, when management answers for the owner
-  recorded_by bigint REFERENCES staff,        -- the employee who uploaded it
+  recorded_by bigint REFERENCES staff,        -- the employee who uploaded it, or
+  recorded_by_admin bigint REFERENCES admins, -- the GateX admin who did
   answered_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (transfer_id, member_id),
-  CHECK ((signed_file_id IS NULL) = (recorded_by IS NULL)),
-  CHECK (recorded_by IS NULL OR accepted)     -- management can record a yes, never a no
+  CHECK (num_nonnulls(recorded_by, recorded_by_admin) = num_nonnulls(signed_file_id)),
+  CHECK (signed_file_id IS NULL OR accepted)      -- management can record a yes, never a no
 );
 
 CREATE FUNCTION check_transfer_answer() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -184,17 +185,21 @@ BEGIN
   PERFORM 1 FROM unit_members WHERE id = NEW.member_id AND residency_id = t.residency_id
      AND role = 'owner' AND status = 'active' FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'only_an_owner_can_answer' USING ERRCODE = 'P0001'; END IF;
-  IF NEW.recorded_by IS NOT NULL THEN
-    PERFORM 1 FROM staff WHERE id = NEW.recorded_by AND compound_id = t.compound_id AND kind = 'office' AND status = 'active';
-    IF NOT FOUND THEN RAISE EXCEPTION 'not_your_compound' USING ERRCODE = 'P0001'; END IF;
+  IF num_nonnulls(NEW.recorded_by, NEW.recorded_by_admin) > 0 THEN
+    PERFORM require_permission(NEW.recorded_by, NEW.recorded_by_admin, 'access_requests', t.compound_id);
     INSERT INTO notifications (user_id, compound_id, topic, title, body)      -- so a wrong record is noticed
-    SELECT user_id, t.compound_id, 'profile', 'Management recorded that you accept the transfer', 'To ' || t.buyer_name
-      FROM unit_members WHERE id = NEW.member_id AND user_id IS NOT NULL;
+    SELECT u.id, t.compound_id, 'profile',
+           CASE u.language WHEN 'ar' THEN 'سجلت الإدارة موافقتك على نقل الملكية' ELSE 'Management recorded that you accept the transfer' END,
+           CASE u.language WHEN 'ar' THEN 'إلى ' ELSE 'To ' END || t.buyer_name
+      FROM unit_members m JOIN users u ON u.id = m.user_id WHERE m.id = NEW.member_id;
   END IF;
   IF NOT NEW.accepted THEN
     UPDATE ownership_transfers SET status = 'cancelled' WHERE id = t.id;
     INSERT INTO notifications (user_id, compound_id, topic, title, body)
-    VALUES (t.requested_by, t.compound_id, 'profile', 'Another owner declined the transfer', 'To ' || t.buyer_name);
+    SELECT id, t.compound_id, 'profile',
+           CASE language WHEN 'ar' THEN 'رفض مالك آخر نقل الملكية' ELSE 'Another owner declined the transfer' END,
+           CASE language WHEN 'ar' THEN 'إلى ' ELSE 'To ' END || t.buyer_name
+      FROM users WHERE id = t.requested_by;
   END IF;
   RETURN NEW;
 END $$;
@@ -207,9 +212,11 @@ BEGIN
   SELECT NEW.id, id, true FROM unit_members
    WHERE residency_id = NEW.residency_id AND user_id = NEW.requested_by AND role = 'owner' AND status = 'active';
   INSERT INTO notifications (user_id, compound_id, topic, title, body)
-  SELECT user_id, NEW.compound_id, 'profile', 'Accept the transfer of this apartment?', 'To ' || NEW.buyer_name
-    FROM unit_members WHERE residency_id = NEW.residency_id AND role = 'owner' AND status = 'active'
-     AND user_id <> NEW.requested_by;
+  SELECT u.id, NEW.compound_id, 'profile',
+         CASE u.language WHEN 'ar' THEN 'هل توافق على نقل ملكية هذه الشقة؟' ELSE 'Accept the transfer of this apartment?' END,
+         CASE u.language WHEN 'ar' THEN 'إلى ' ELSE 'To ' END || NEW.buyer_name
+    FROM unit_members m JOIN users u ON u.id = m.user_id
+   WHERE m.residency_id = NEW.residency_id AND m.role = 'owner' AND m.status = 'active' AND m.user_id <> NEW.requested_by;
   RETURN NULL;
 END $$;
 CREATE TRIGGER ownership_transfers_ask AFTER INSERT ON ownership_transfers

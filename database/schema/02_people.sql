@@ -494,12 +494,16 @@ BEGIN
   UPDATE login_changes SET checked_by = s.id, checked_compound_id = s.compound_id,
          apply_after = now() + interval '2 days' WHERE id = c.id;
   INSERT INTO staff_notifications (staff_id, alert, title, link)
-  SELECT DISTINCT x.id, 'login_change'::staff_alert, 'A resident''s sign-in number will change in 2 days', '/login-changes/' || c.id
+  SELECT DISTINCT x.id, 'login_change'::staff_alert,
+         CASE x.language WHEN 'ar' THEN 'سيتغير رقم دخول أحد السكان خلال يومين' ELSE 'A resident''s sign-in number will change in 2 days' END, '/login-changes/' || c.id
     FROM unit_members m JOIN staff x ON x.compound_id = m.compound_id AND x.status = 'active'
     JOIN staff_permissions p ON p.staff_id = x.id AND p.page = 'profile_changes' AND p.level = 2
    WHERE m.user_id = c.user_id AND m.status = 'active';
   INSERT INTO notifications (user_id, compound_id, topic, title, link)
-  VALUES (c.user_id, s.compound_id, 'profile', 'Your sign-in number will change in 2 days. Not you? Stop it here.', '/login-changes/' || c.id);
+  SELECT id, s.compound_id, 'profile',
+         CASE language WHEN 'ar' THEN 'سيتغير رقم دخولك خلال يومين. لست أنت؟ أوقف التغيير من هنا.'
+                       ELSE 'Your sign-in number will change in 2 days. Not you? Stop it here.' END, '/login-changes/' || c.id
+    FROM users WHERE id = c.user_id;
 END $$;
 
 -- p_staff empty = the resident, from a device that is still signed in.

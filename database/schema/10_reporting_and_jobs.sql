@@ -144,19 +144,24 @@ END $$;
 CREATE FUNCTION alert_management() RETURNS void LANGUAGE sql AS $$
   WITH due AS (
     SELECT compound_id, 'access_requests'::dash_page AS page, 'late_review'::staff_alert AS alert,
-           full_name || ' has waited 24 hours' AS title, 'late:access:' || id AS key
+           full_name || ' has waited 24 hours' AS title,
+           'طلب ' || full_name || ' ينتظر منذ 24 ساعة' AS title_ar, 'late:access:' || id AS key
       FROM access_requests WHERE status = 'waiting' AND created_at < now() - interval '24 hours'
     UNION ALL
-    SELECT compound_id, 'access_requests', 'late_review', 'A sale to ' || buyer_name || ' has waited 24 hours', 'late:transfer:' || id
+    SELECT compound_id, 'access_requests', 'late_review', 'A sale to ' || buyer_name || ' has waited 24 hours',
+           'طلب نقل ملكية إلى ' || buyer_name || ' ينتظر منذ 24 ساعة', 'late:transfer:' || id
       FROM ownership_transfers WHERE status = 'waiting' AND created_at < now() - interval '24 hours'
     UNION ALL
-    SELECT compound_id, 'profile_changes', 'late_review', 'A profile change has waited 24 hours', 'late:profile:' || id
+    SELECT compound_id, 'profile_changes', 'late_review', 'A profile change has waited 24 hours',
+           'طلب تغيير بيانات ينتظر منذ 24 ساعة', 'late:profile:' || id
       FROM profile_changes WHERE status = 'waiting' AND created_at < now() - interval '24 hours'
     UNION ALL
-    SELECT compound_id, 'household', 'late_review', 'A household request has waited 24 hours', 'late:household:' || id
+    SELECT compound_id, 'household', 'late_review', 'A household request has waited 24 hours',
+           'طلب خاص بأفراد الأسرة ينتظر منذ 24 ساعة', 'late:household:' || id
       FROM household_requests WHERE status = 'waiting' AND created_at < now() - interval '24 hours'
     UNION ALL
-    SELECT d.compound_id, 'units', 'rental_ending', 'The rental of ' || u.number || ' ends on ' || to_char(d.contract_ends_on, 'FMDD FMMonth'), 'rental:' || d.id || ':' || d.contract_ends_on
+    SELECT d.compound_id, 'units', 'rental_ending', 'The rental of ' || u.number || ' ends on ' || to_char(d.contract_ends_on, 'FMDD FMMonth'),
+           'ينتهي إيجار ' || u.number || ' في ' || to_char(d.contract_ends_on, 'FMDD/FMMM/YYYY'), 'rental:' || d.id || ':' || d.contract_ends_on
       FROM residencies d JOIN units u ON u.id = d.unit_id
      WHERE d.kind = 'tenant' AND d.ended_at IS NULL AND d.contract_ends_on BETWEEN current_date AND current_date + 30
   ), reminded AS (
@@ -165,7 +170,7 @@ CREATE FUNCTION alert_management() RETURNS void LANGUAGE sql AS $$
        AND NOT EXISTS (SELECT 1 FROM access_request_events e WHERE e.request_id = r.id AND e.event = 'reminder')
   )
   INSERT INTO staff_notifications (staff_id, alert, title, once_key)
-  SELECT s.id, d.alert, d.title, d.key
+  SELECT s.id, d.alert, CASE s.language WHEN 'ar' THEN d.title_ar ELSE d.title END, d.key
     FROM due d JOIN staff s ON s.compound_id = d.compound_id AND s.kind = 'office' AND s.status = 'active'
     JOIN staff_permissions p ON p.staff_id = s.id AND p.page = d.page
     LEFT JOIN staff_alert_settings a ON a.staff_id = s.id AND a.alert = d.alert

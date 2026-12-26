@@ -328,6 +328,12 @@ GRANT SELECT (id, compound_id, kind, status, full_name, job_title, email, mobile
 GRANT SELECT (id, full_name, email, is_super, role_id, status, language, last_sign_in_at) ON admins TO gatex_admin;
 GRANT INSERT, UPDATE ON areas, unit_types, gates, facilities TO gatex_admin;
 GRANT INSERT (compound_id, admin_id, section, action, about, link) ON activity_log TO gatex_admin;
+GRANT INSERT (storage_key, content_type, size_bytes, uploaded_by_admin_id) ON files TO gatex_admin;
+GRANT INSERT (transfer_id, member_id, accepted, signed_file_id, recorded_by_admin) ON transfer_answers TO gatex_admin;   -- an owner's signed paper
+-- An admin can only sign their own name.
+CREATE POLICY admin_own_name ON activity_log AS RESTRICTIVE FOR INSERT TO gatex_admin WITH CHECK (admin_id = (SELECT actor('admin')));
+CREATE POLICY admin_own_name ON files        AS RESTRICTIVE FOR INSERT TO gatex_admin WITH CHECK (uploaded_by_admin_id = (SELECT actor('admin')));
+CREATE POLICY admin_own_name ON transfer_answers AS RESTRICTIVE FOR INSERT TO gatex_admin WITH CHECK (recorded_by_admin = (SELECT actor('admin')));
 GRANT UPDATE (status, reason_code, note, decided_by_admin, decided_at, unit_id, needed_document) ON access_requests TO gatex_admin;
 GRANT UPDATE (status, reason_code, note, decided_by_admin, decided_at) ON profile_changes, household_requests, ownership_transfers TO gatex_admin;
 GRANT EXECUTE ON FUNCTION create_compound, set_compound_status, add_facility, add_employee, assign_role, set_permission, add_role, set_role_permission, add_admin,
