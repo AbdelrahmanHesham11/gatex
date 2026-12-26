@@ -46,5 +46,5 @@ BEGIN
                  WHERE d.compound_id = p_compound AND d.day >= v_today - 7),
     'technicians', (SELECT jsonb_agg(q) FROM (SELECT s.id, s.full_name, count(r.id) AS open FROM staff s
                   LEFT JOIN maintenance_requests r ON r.technician_id = s.id AND r.status <> 'closed'
-                 WHERE s.compound_id = p_compound AND s.kind = 'technician' AND s.status = 'active' GROUP BY s.id) q));
+                 WHERE s.compound_id = p_compound AND s.kind = 'technician' AND s.status <> 'stopped' GROUP BY s.id) q));
 END $$;

@@ -1,4 +1,27 @@
--- Facilities, their hours and one-hour bookings.
+-- Facilities, their hours and bookings.
+-- Hours: {"0": ["08:00","09:30"], "5": ["14:00"]}. Key = weekday, 0 = Sunday; the times are the starts of its sessions.
+-- A weekday that isn't there is closed. Sessions never overlap and end by midnight.
+CREATE FUNCTION facility_hours_ok(p_hours jsonb, p_minutes integer) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE d record; v text; v_start integer; v_end integer;
+BEGIN
+  IF jsonb_typeof(p_hours) <> 'object' OR p_hours = '{}' THEN RETURN false; END IF;
+  FOR d IN SELECT * FROM jsonb_each(p_hours) LOOP
+    IF d.key !~ '^[0-6]$' OR jsonb_typeof(d.value) <> 'array' OR d.value = '[]' THEN RETURN false; END IF;
+    v_end := 0;
+    FOR v IN SELECT jsonb_array_elements_text(d.value) LOOP
+      IF v IS NULL OR v !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN RETURN false; END IF;
+      v_start := left(v, 2)::integer * 60 + right(v, 2)::integer;
+      IF v_start < v_end THEN RETURN false; END IF;
+      v_end := v_start + p_minutes;
+    END LOOP;
+    IF v_end > 1440 THEN RETURN false; END IF;
+  END LOOP;
+  RETURN true;
+END $$;
+-- The session starts of one day.
+CREATE FUNCTION facility_times(p_hours jsonb, p_day date) RETURNS SETOF time LANGUAGE sql STABLE AS $$
+  SELECT t::time FROM jsonb_array_elements_text(p_hours -> extract(dow FROM p_day)::integer::text) t;
+$$;
 CREATE TYPE booking_mode AS ENUM ('whole','shared');
 
 CREATE TABLE facilities (
@@ -12,29 +35,38 @@ CREATE TABLE facilities (
   max_per_booking smallint NOT NULL,              -- so one apartment can't take the whole pool
   max_per_unit_day smallint DEFAULT 2 CHECK (max_per_unit_day > 0), -- bookings per apartment per day; empty = no limit
   book_days_ahead smallint NOT NULL DEFAULT 6 CHECK (book_days_ahead >= 0),  -- the app shows 7 days
-  open_weekdays   smallint[] NOT NULL DEFAULT '{0,1,2,3,4,5,6}'
-                  CHECK (open_weekdays <@ '{0,1,2,3,4,5,6}'::smallint[]),   -- 0 = Sunday
-  start_times     time[] NOT NULL,                -- bookable one-hour starts
+  session_minutes smallint NOT NULL DEFAULT 60 CHECK (session_minutes BETWEEN 15 AND 720),   -- length of one booking
+  hours           jsonb NOT NULL,                 -- the sessions of each weekday, see above
   photo_file_id   bigint REFERENCES files,
   created_at      timestamptz NOT NULL DEFAULT now(),
   UNIQUE (compound_id, id),
-  CHECK (max_per_booking BETWEEN 1 AND capacity)
+  CHECK (max_per_booking BETWEEN 1 AND capacity),
+  CHECK (facility_hours_ok(hours, session_minutes))
 );
 CREATE UNIQUE INDEX facilities_name_uq    ON facilities (compound_id, lower(name_en));
 CREATE UNIQUE INDEX facilities_name_ar_uq ON facilities (compound_id, name_ar);
 
--- One row per facility, day and hour once somebody books or closes it.
--- Places are taken here in one step, so an hour can't be overfilled.
+-- One row per facility, day and session once somebody books or closes it.
+-- Places are taken here in one step, so a session can't be overfilled.
 CREATE TABLE facility_slots (
   facility_id bigint NOT NULL REFERENCES facilities ON DELETE CASCADE,
   day         date NOT NULL,
   start_time  time NOT NULL,
+  minutes     smallint NOT NULL DEFAULT 60,       -- as long as it was when booked or closed
   used        smallint NOT NULL DEFAULT 0 CHECK (used >= 0),
   is_closed   boolean NOT NULL DEFAULT false,
   closed_by   bigint REFERENCES staff,
   PRIMARY KEY (facility_id, day, start_time),
   CHECK (NOT is_closed OR used = 0)
 );
+
+-- After management changes the hours, earlier bookings stay as they are. New sessions that touch them share their places.
+CREATE FUNCTION overlapping(p_facility bigint, p_day date, p_start time, p_minutes integer, OUT used integer, OUT closed boolean) LANGUAGE sql STABLE AS $$
+  SELECT coalesce(sum(s.used), 0)::integer, coalesce(bool_or(s.is_closed), false) FROM facility_slots s
+   WHERE s.facility_id = p_facility AND s.day = p_day AND s.start_time <> p_start
+     AND extract(epoch FROM s.start_time) < extract(epoch FROM p_start) + p_minutes * 60
+     AND extract(epoch FROM p_start) < extract(epoch FROM s.start_time) + s.minutes * 60;
+$$;
 
 -- How many bookings each apartment has in a facility for a day, shared by owners and tenant.
 CREATE TABLE facility_day_counts (
@@ -58,6 +90,7 @@ CREATE TABLE bookings (
   user_id            bigint NOT NULL REFERENCES users,
   day                date NOT NULL,
   start_time         time NOT NULL,
+  minutes            smallint NOT NULL DEFAULT 60,   -- filled by the database: the session length on the day of booking
   people             smallint NOT NULL DEFAULT 1 CHECK (people > 0),
   places             smallint NOT NULL,         -- filled by the database: people, or the whole facility
   status             booking_status NOT NULL DEFAULT 'booked',
@@ -82,7 +115,7 @@ CREATE INDEX bookings_day_ix  ON bookings (compound_id, day, start_time);
 -- Everything here locks in one order, so two actions never wait for each other:
 -- booking, then hour (facility_slots), then the apartment's count (facility_day_counts).
 CREATE FUNCTION take_places() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE f facilities; v_count boolean := true; v_now timestamp;
+DECLARE f facilities; v_count boolean := true; v_now timestamp; v_other record;
 BEGIN
   SELECT now() AT TIME ZONE timezone INTO v_now FROM compounds WHERE id = NEW.compound_id;
   IF TG_OP = 'UPDATE' THEN
@@ -109,9 +142,8 @@ BEGIN
     END IF;
     IF NEW.status = 'cancelled' THEN RETURN NEW; END IF;
   END IF;
-  SELECT * INTO f FROM facilities WHERE id = NEW.facility_id;
-  IF NOT f.is_on OR NOT (extract(dow FROM NEW.day)::smallint = ANY (f.open_weekdays))
-     OR NOT (NEW.start_time = ANY (f.start_times)) THEN
+  SELECT * INTO f FROM facilities WHERE id = NEW.facility_id FOR SHARE;   -- the hours can't change under this booking
+  IF NOT f.is_on OR NEW.start_time NOT IN (SELECT facility_times(f.hours, NEW.day)) THEN
     RAISE EXCEPTION 'slot_is_closed' USING ERRCODE = 'P0001';
   END IF;
   IF NEW.day + NEW.start_time <= v_now OR NEW.day > v_now::date + f.book_days_ahead THEN
@@ -121,10 +153,15 @@ BEGIN
     RAISE EXCEPTION 'too_many_people' USING ERRCODE = 'P0001', DETAIL = 'max=' || f.max_per_booking;
   END IF;
   NEW.places := CASE f.mode WHEN 'whole' THEN f.capacity ELSE NEW.people END;
-  INSERT INTO facility_slots AS s (facility_id, day, start_time, used)
-  VALUES (NEW.facility_id, NEW.day, NEW.start_time, NEW.places)
-  ON CONFLICT (facility_id, day, start_time) DO UPDATE SET used = s.used + NEW.places
-    WHERE NOT s.is_closed AND s.used + NEW.places <= f.capacity;
+  NEW.minutes := f.session_minutes;
+  SELECT * INTO v_other FROM overlapping(NEW.facility_id, NEW.day, NEW.start_time, NEW.minutes);
+  IF v_other.closed THEN RAISE EXCEPTION 'slot_is_closed' USING ERRCODE = 'P0001'; END IF;
+  IF v_other.used + NEW.places > f.capacity THEN RAISE EXCEPTION 'not_enough_places' USING ERRCODE = 'P0001'; END IF;
+  INSERT INTO facility_slots AS s (facility_id, day, start_time, minutes, used)
+  VALUES (NEW.facility_id, NEW.day, NEW.start_time, NEW.minutes, NEW.places)
+  ON CONFLICT (facility_id, day, start_time) DO UPDATE SET used = s.used + NEW.places,
+      minutes = CASE WHEN s.used = 0 THEN NEW.minutes ELSE greatest(s.minutes, NEW.minutes) END
+    WHERE NOT s.is_closed AND s.used + v_other.used + NEW.places <= f.capacity;
   IF NOT FOUND THEN
     IF (SELECT is_closed FROM facility_slots WHERE facility_id = NEW.facility_id AND day = NEW.day
          AND start_time = NEW.start_time) THEN RAISE EXCEPTION 'slot_is_closed' USING ERRCODE = 'P0001';
@@ -147,7 +184,7 @@ CREATE TRIGGER bookings_access BEFORE INSERT ON bookings
 CREATE TRIGGER bookings_places BEFORE INSERT OR UPDATE OF facility_id, day, start_time, people, status ON bookings
   FOR EACH ROW EXECUTE FUNCTION take_places();
 
--- Closes one hour and cancels whoever booked it, in one step.
+-- Closes one session and cancels whoever booked it, in one step.
 CREATE FUNCTION close_slot(p_facility bigint, p_day date, p_time time, p_staff bigint, p_reason text)
 RETURNS integer LANGUAGE plpgsql AS $$
 DECLARE v_count integer;
@@ -162,7 +199,8 @@ BEGIN
   UPDATE bookings SET status = 'cancelled', cancelled_at = now(), cancelled_by_staff = p_staff, reason_code = p_reason
    WHERE facility_id = p_facility AND day = p_day AND start_time = p_time AND status = 'booked';
   GET DIAGNOSTICS v_count = ROW_COUNT;
-  UPDATE facility_slots SET is_closed = true, closed_by = p_staff
+  UPDATE facility_slots SET is_closed = true, closed_by = p_staff,
+         minutes = CASE WHEN v_count > 0 THEN minutes ELSE (SELECT session_minutes FROM facilities WHERE id = p_facility) END
    WHERE facility_id = p_facility AND day = p_day AND start_time = p_time;
   RETURN v_count;
 END $$;

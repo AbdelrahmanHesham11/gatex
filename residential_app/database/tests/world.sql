@@ -17,7 +17,7 @@ insert into unit_members(compound_id,unit_id,user_id,residency_id,role,status,fu
 insert into digital_ids(member_id,secret) values(1,'s1'),(2,'s2'),(3,'s3');
 insert into files(storage_key,content_type,size_bytes,uploaded_by_user_id) values('u1/contract-7f3a9c','application/pdf',1,1),('u2/idcard-9b21ee','image/jpeg',1,2),('u3/idcard-1c77ab','image/jpeg',1,3);
 insert into guest_passes(share_code,compound_id,unit_id,created_by,guest_name,guest_mobile,visit_date) select 'codecodecodecodecode'||u,case when u=3 then 2 else 1 end,u,u,'Guest of '||u,'+20111',(now() at time zone 'Africa/Cairo')::date from generate_series(1,3)u;
-insert into facilities(compound_id,name_en,name_ar,mode,capacity,max_per_booking,start_times) values(1,'Pool','مسبح','shared',20,6,array(select make_time(h,0,0) from generate_series(0,23)h)),(2,'Pool','مسبح','shared',20,6,array(select make_time(h,0,0) from generate_series(0,23)h));
+insert into facilities(compound_id,name_en,name_ar,mode,capacity,max_per_booking,hours) values(1,'Pool','مسبح','shared',20,6,(select jsonb_object_agg(d,(select jsonb_agg(lpad(h::text,2,'0')||':00' order by h) from generate_series(0,23)h)) from generate_series(0,6)d)),(2,'Pool','مسبح','shared',20,6,(select jsonb_object_agg(d,(select jsonb_agg(lpad(h::text,2,'0')||':00' order by h) from generate_series(0,23)h)) from generate_series(0,6)d));
 insert into bookings(compound_id,facility_id,unit_id,user_id,day,start_time) values(1,1,1,1,current_date+2,'10:00');
 select create_monthly_fees(1,date_trunc('month',now())::date);
 insert into notifications(user_id,compound_id,topic,title) values(1,1,'gate','n1'),(2,1,'gate','n2');

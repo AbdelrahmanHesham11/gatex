@@ -101,32 +101,26 @@ BEGIN
 END $$;
 SELECT ensure_partitions((current_date - interval '1 month')::date);
 
--- Run once a day (Cloudflare Cron), shortly after midnight in Cairo: CALL run_daily_jobs();
--- Saves after each compound, so nothing stays locked for long and one failure doesn't stop the rest.
--- If a night is missed, the next run fills in the missing gate figures.
-CREATE PROCEDURE run_daily_jobs() LANGUAGE plpgsql AS $$
+-- The night's work for one compound. If a night is missed, the next run fills in the missing gate figures.
+CREATE FUNCTION run_compound_day(p_compound bigint) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE c compounds; v_today date; v_from date;
 BEGIN
-  PERFORM ensure_partitions();
-  COMMIT;
-  FOR c IN SELECT * FROM compounds ORDER BY id LOOP
-    BEGIN
-      v_today := (now() AT TIME ZONE c.timezone)::date;
-      SELECT greatest(max(day) + 1, v_today - 31) INTO v_from FROM units_daily WHERE compound_id = c.id;
-      UPDATE guest_passes SET status = 'missed'
-       WHERE compound_id = c.id AND status = 'active' AND visit_date < v_today;
-      PERFORM rollup_gate_day(c.id, d::date)
-         FROM generate_series(least(coalesce(v_from, v_today - 1), v_today - 1), v_today - 1, interval '1 day') d;
-      PERFORM snapshot_units(c.id, v_today - 1);
-      PERFORM snapshot_compound(c.id, v_today - 1);
-      IF c.status = 'live' AND extract(day FROM v_today) <= c.fee_due_day THEN
-        PERFORM create_monthly_fees(c.id, date_trunc('month', v_today)::date);
-      END IF;
-    EXCEPTION WHEN OTHERS THEN
-      RAISE WARNING 'daily job failed for compound %: %', c.id, SQLERRM;
-    END;
-    COMMIT;
-  END LOOP;
+  SELECT * INTO STRICT c FROM compounds WHERE id = p_compound;
+  v_today := (now() AT TIME ZONE c.timezone)::date;
+  SELECT greatest(max(day) + 1, v_today - 31) INTO v_from FROM units_daily WHERE compound_id = c.id;
+  UPDATE guest_passes SET status = 'missed'
+   WHERE compound_id = c.id AND status = 'active' AND visit_date < v_today;
+  PERFORM rollup_gate_day(c.id, d::date)
+     FROM generate_series(least(coalesce(v_from, v_today - 1), v_today - 1), v_today - 1, interval '1 day') d;
+  PERFORM snapshot_units(c.id, v_today - 1);
+  PERFORM snapshot_compound(c.id, v_today - 1);
+  IF c.status = 'live' AND extract(day FROM v_today) <= c.fee_due_day THEN
+    PERFORM create_monthly_fees(c.id, date_trunc('month', v_today)::date);
+  END IF;
+END $$;
+
+CREATE PROCEDURE run_daily_cleanup() LANGUAGE plpgsql AS $$
+BEGIN
   DELETE FROM web_sessions    WHERE expires_at < now();
   DELETE FROM app_devices     WHERE expires_at < now();
   DELETE FROM pass_day_counts WHERE day < current_date - 7;
@@ -138,39 +132,63 @@ BEGIN
     EXIT WHEN NOT FOUND;
     COMMIT;
   END LOOP;
+  DELETE FROM staff_notifications WHERE created_at < now() - interval '6 months';
 END $$;
 
--- Tells management once about each request that waited 24 hours and each rental ending in 30 days.
+-- Everything the night needs, in one go: CALL run_daily_jobs();
+-- Saves after each compound, so nothing stays locked for long and one failure doesn't stop the rest.
+-- The backend runs the same steps one by one instead, because Hyperdrive stops any call after 60 seconds.
+CREATE PROCEDURE run_daily_jobs() LANGUAGE plpgsql AS $$
+DECLARE v_id bigint;
+BEGIN
+  PERFORM ensure_partitions();
+  COMMIT;
+  FOR v_id IN SELECT id FROM compounds ORDER BY id LOOP
+    BEGIN PERFORM run_compound_day(v_id);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'daily job failed for compound %: %', v_id, SQLERRM;
+    END;
+    COMMIT;
+  END LOOP;
+  CALL run_daily_cleanup();
+END $$;
+
+-- Tells management once about each request that waited 24 hours, each repair without a technician for 4 hours and each rental ending in 30 days.
 CREATE FUNCTION alert_management() RETURNS void LANGUAGE sql AS $$
   WITH due AS (
     SELECT compound_id, 'access_requests'::dash_page AS page, 'late_review'::staff_alert AS alert,
            full_name || ' has waited 24 hours' AS title,
-           'طلب ' || full_name || ' ينتظر منذ 24 ساعة' AS title_ar, 'late:access:' || id AS key
+           'طلب ' || full_name || ' ينتظر منذ 24 ساعة' AS title_ar, '/apartments?id=' || id AS link, 'late:access:' || id AS key
       FROM access_requests WHERE status = 'waiting' AND created_at < now() - interval '24 hours'
     UNION ALL
     SELECT compound_id, 'access_requests', 'late_review', 'A sale to ' || buyer_name || ' has waited 24 hours',
-           'طلب نقل ملكية إلى ' || buyer_name || ' ينتظر منذ 24 ساعة', 'late:transfer:' || id
+           'طلب نقل ملكية إلى ' || buyer_name || ' ينتظر منذ 24 ساعة', '/apartments?kind=transfers&id=' || id, 'late:transfer:' || id
       FROM ownership_transfers WHERE status = 'waiting' AND created_at < now() - interval '24 hours'
     UNION ALL
     SELECT compound_id, 'profile_changes', 'late_review', 'A profile change has waited 24 hours',
-           'طلب تغيير بيانات ينتظر منذ 24 ساعة', 'late:profile:' || id
+           'طلب تغيير بيانات ينتظر منذ 24 ساعة', '/profiles?id=' || id, 'late:profile:' || id
       FROM profile_changes WHERE status = 'waiting' AND created_at < now() - interval '24 hours'
     UNION ALL
     SELECT compound_id, 'household', 'late_review', 'A household request has waited 24 hours',
-           'طلب خاص بأفراد الأسرة ينتظر منذ 24 ساعة', 'late:household:' || id
+           'طلب خاص بأفراد الأسرة ينتظر منذ 24 ساعة', '/household?id=' || id, 'late:household:' || id
       FROM household_requests WHERE status = 'waiting' AND created_at < now() - interval '24 hours'
     UNION ALL
     SELECT d.compound_id, 'units', 'rental_ending', 'The rental of ' || u.number || ' ends on ' || to_char(d.contract_ends_on, 'FMDD FMMonth'),
-           'ينتهي إيجار ' || u.number || ' في ' || to_char(d.contract_ends_on, 'FMDD/FMMM/YYYY'), 'rental:' || d.id || ':' || d.contract_ends_on
+           'ينتهي إيجار ' || u.number || ' في ' || to_char(d.contract_ends_on, 'FMDD/FMMM/YYYY'), '/units?id=' || u.id, 'rental:' || d.id || ':' || d.contract_ends_on
       FROM residencies d JOIN units u ON u.id = d.unit_id
      WHERE d.kind = 'tenant' AND d.ended_at IS NULL AND d.contract_ends_on BETWEEN current_date AND current_date + 30
+    UNION ALL
+    SELECT q.compound_id, 'maintenance', 'no_technician', 'R-' || q.request_no || ' in ' || u.number || ' has no technician yet',
+           'الطلب R-' || q.request_no || ' في ' || u.number || ' بدون فني حتى الآن', '/maintenance?id=' || q.id, 'nobody:' || q.id
+      FROM maintenance_requests q JOIN units u ON u.id = q.unit_id
+     WHERE q.status = 'received' AND q.technician_id IS NULL AND q.created_at < now() - interval '4 hours'
   ), reminded AS (
     INSERT INTO access_request_events (request_id, event)
     SELECT id, 'reminder' FROM access_requests r WHERE status = 'waiting' AND created_at < now() - interval '24 hours'
        AND NOT EXISTS (SELECT 1 FROM access_request_events e WHERE e.request_id = r.id AND e.event = 'reminder')
   )
-  INSERT INTO staff_notifications (staff_id, alert, title, once_key)
-  SELECT s.id, d.alert, CASE s.language WHEN 'ar' THEN d.title_ar ELSE d.title END, d.key
+  INSERT INTO staff_notifications (staff_id, alert, title, link, once_key)
+  SELECT s.id, d.alert, CASE s.language WHEN 'ar' THEN d.title_ar ELSE d.title END, d.link, d.key
     FROM due d JOIN staff s ON s.compound_id = d.compound_id AND s.kind = 'office' AND s.status = 'active'
     JOIN staff_permissions p ON p.staff_id = s.id AND p.page = d.page
     LEFT JOIN staff_alert_settings a ON a.staff_id = s.id AND a.alert = d.alert

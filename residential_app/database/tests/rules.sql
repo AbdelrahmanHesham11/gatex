@@ -10,7 +10,10 @@ select blocked('pass 31 days ahead',gp('a',1,31)); select blocked('pass for yest
 do $$begin execute gp('b',1,0); end$$;
 select blocked('a third pass when the limit is 2',gp('c',1,0));
 update guest_passes set status='cancelled',cancelled_at=now() where share_code like 'bx%';
-select works('a pass after cancelling one',gp('c',1,0));
+select blocked('a pass after the resident cancelled one: it still counts',gp('c',1,0));
+do $$begin execute gp('m',1,2); execute gp('n',1,2); end$$;
+update guest_passes set status='cancelled',cancelled_at=now(),cancelled_by_staff=1,reason_code='pass.security' where share_code like 'mx%';
+select works('a pass after management cancelled one',gp('o',1,2));
 select blocked('moving a pass to another day','update guest_passes set visit_date=visit_date+1 where id=1');
 select is_true('first scan is accepted',(select accepted from scan_guest_pass('codecodecodecodecode1',1,4)));
 select is_true('second scan is refused',(select reject_reason='already_used' from scan_guest_pass('codecodecodecodecode1',1,4)));
@@ -38,6 +41,13 @@ select approve_login_by_id(1,1);
 select is_true('sign-in warning in English',exists(select 1 from notifications where user_id=1 and title like 'Your sign-in number%'));
 select approve_login_by_id(2,1);
 select is_true('sign-in warning in Arabic',exists(select 1 from notifications where user_id=2 and title like 'سيتغير رقم دخولك%'));
+insert into users(mobile) values('+201000000071');
+insert into login_changes(user_id,old_mobile,new_mobile,method,old_verified_at) select id,mobile,'+201000000072','old_code',now() from users where mobile='+201000000071';
+select complete_login_change((select id from login_changes where new_mobile='+201000000072'));
+select is_true('a code to the old number changes it',exists(select 1 from users where mobile='+201000000072' and not mobile_proven));
+insert into login_changes(user_id,old_mobile,new_mobile,method,old_verified_at) select id,mobile,'+201000000073','old_code',now()-interval '16 minutes' from users where mobile='+201000000072';
+select blocked('an old code used after 15 minutes',format('select complete_login_change(%s)',(select id from login_changes where new_mobile='+201000000073')));
+delete from login_changes where new_mobile in ('+201000000072','+201000000073'); delete from users where mobile='+201000000072';
 
 -- A rental: the tenant gets a separate household and the owner stays
 select start_rental(1,'Tamer','+201000000005',:d+20,1);
@@ -86,3 +96,26 @@ select blocked('changing the activity log','update activity_log set action=''x''
 select blocked('deleting the activity log','delete from activity_log');
 select set_compound_status(1,1,'stopped');
 select blocked('a pass in a stopped compound',gp('z',1,1));
+
+-- Importing apartments
+update compounds set status='live' where id=1; delete from gate_entries;
+create temp table f as select * from import_units(1,'x.csv','[{"row_no":1,"number":"N1","area":"A","type":"Ap"},{"row_no":2,"number":"n1","area":"A","type":"Ap"},{"row_no":3,"number":"A1","area":"A","type":"Ap"},
+ {"row_no":4,"number":"N4","area":"Z","type":"Ap"},{"row_no":5,"number":"N5","area":"A","type":"Z"},{"row_no":6,"number":"N6","area":"A","type":"Ap","owner_name":"x","owner_mobile":"0100"},{"row_no":7,"number":"N7","area":"A","type":"Ap","owner_mobile":"+201000000099"},{"row_no":8,"number":" ","area":"A","type":"Ap"}]',true);
+select is_true('import: every kind of mistake is found',(select string_agg(row_no||error,',' order by row_no)='2duplicate_number,3duplicate_number,4unknown_area,5unknown_type,6bad_mobile,7missing_value,8missing_value' from f));
+select is_true('import: nothing is added while something is wrong',not exists(select 1 from units where number='N1') and not exists(select 1 from unit_imports));
+select is_true('import: a good file is added',(select count(*)=0 from import_units(1,'x.csv','[{"row_no":1,"number":"N1","area":"a","type":"AP","owner_name":"Omar","owner_mobile":"+201000000002"},{"row_no":2,"number":"N2","area":"A","type":"Ap"}]',true)));
+select is_true('import: an owner who has the app gets in at once',exists(select 1 from unit_members m join units u on u.id=m.unit_id where u.number='N1' and m.user_id=2 and m.role='owner' and m.status='active'));
+
+-- What employees hear
+delete from staff_notifications; insert into staff_alert_settings values(3,'new_request',false);
+insert into maintenance_requests(compound_id,unit_id,user_id,category,description,created_at) values(1,2,2,'plumbing','Leaking tap',now()-interval '5 hours');
+select is_true('a new repair reaches the manager, not somebody who turned it off, not compound B',(select array_agg(staff_id)=array[1::bigint] from staff_notifications where alert='new_request'));
+select alert_management(); select alert_management();
+select is_true('a repair without a technician is told once',(select count(*)=2 from staff_notifications where alert='no_technician'));
+insert into gate_entries(compound_id,gate_id,kind,accepted,reject_reason,person_name) select 1,1,'guest',false,'unknown_code','Unknown' from generate_series(1,4);
+select is_true('4 refused scans are no problem yet',not exists(select 1 from staff_notifications where alert='gate_problem'));
+insert into gate_entries(compound_id,gate_id,kind,accepted,reject_reason,person_name) select 1,1,'guest',false,'unknown_code','Unknown' from generate_series(1,4);
+select is_true('5 refused scans are told once',(select count(*)=2 from staff_notifications where alert='gate_problem'));
+insert into residencies(compound_id,unit_id,kind,contract_ends_on) values(1,2,'tenant',current_date+5);
+select staff_extend_rental(1,(select id from residencies where kind='tenant' and unit_id=2 and ended_at is null),current_date+300);
+select is_true('a rental goes on',exists(select 1 from residencies where unit_id=2 and contract_ends_on=current_date+300));

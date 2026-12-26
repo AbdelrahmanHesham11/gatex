@@ -246,7 +246,7 @@ BEGIN
   SELECT * INTO t FROM ownership_transfers WHERE id = p_id AND status = 'waiting' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'transfer_not_waiting' USING ERRCODE = 'P0001'; END IF;
   UPDATE ownership_transfers SET status = 'approved', decided_by = p_staff, decided_by_admin = p_admin, decided_at = now() WHERE id = p_id;
-  SELECT id INTO v_user FROM users WHERE mobile = t.buyer_mobile;
+  SELECT id INTO v_user FROM users WHERE mobile = t.buyer_mobile AND mobile_proven;
   PERFORM end_residency(t.residency_id, p_staff);
   SELECT residency_id INTO v_rented FROM unit_members                       -- the tenant bought it
    WHERE unit_id = t.unit_id AND role = 'tenant' AND status = 'active'

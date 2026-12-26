@@ -11,10 +11,13 @@ CREATE TABLE users (
   language          app_language NOT NULL DEFAULT 'en',
   theme             app_theme NOT NULL DEFAULT 'system',
   terms_accepted_at timestamptz,
+  mobile_proven     boolean NOT NULL DEFAULT true,  -- false after a change confirmed only from the old number, until a code reaches this one
+  password_hash     bytea,                    -- scrypt with its own salt, then encrypted with a key only the API has
   last_sign_in_at   timestamptz,
   deleted_at        timestamptz,              -- the person deleted their account
   created_at        timestamptz NOT NULL DEFAULT now(),
-  CHECK ((mobile IS NULL) = (deleted_at IS NOT NULL))
+  CHECK ((mobile IS NULL) = (deleted_at IS NOT NULL)),
+  CHECK (deleted_at IS NULL OR password_hash IS NULL)
 );
 
 -- Everything a role can allow. Most are pages. add_facilities and add_employees are actions.
@@ -196,7 +199,7 @@ INSERT INTO roles (kind, name_en, name_ar) VALUES ('compound','Manager','مدي�
 INSERT INTO role_permissions
 SELECT r.id, p, CASE WHEN r.name_en = 'View only' OR p IN ('analytics','gate_entries','activity_log') THEN 1 ELSE 2 END
   FROM roles r CROSS JOIN unnest(enum_range(NULL::dash_page)) p
- WHERE (r.name_en = 'Manager'     AND p NOT IN ('add_facilities','compounds','roles','code_limits'))
+ WHERE (r.name_en = 'Manager'     AND p NOT IN ('compounds','roles','code_limits'))
     OR (r.name_en = 'Approvals'   AND p IN ('access_requests','profile_changes','household','units'))
     OR (r.name_en = 'Maintenance' AND p IN ('maintenance','facilities'))
     OR (r.name_en = 'Community'   AND p IN ('news'))
@@ -216,7 +219,10 @@ BEGIN
   IF array_length(a, 1) = 4 AND a[1] = p_kind AND a[2] ~ '^[0-9]{1,18}$' AND a[3] ~ '^[0-9]{1,12}$'
      AND a[3]::bigint > extract(epoch FROM now())
      AND a[4] = (SELECT encode(hmac(convert_to(a[1] || ':' || a[2] || ':' || a[3], 'UTF8'), secret, 'sha256'), 'hex') FROM private.signing_key)
-  THEN RETURN a[2]::bigint; END IF;
+  THEN
+    IF p_kind = 'user' AND NOT EXISTS (SELECT 1 FROM users WHERE id = a[2]::bigint AND deleted_at IS NULL) THEN RETURN NULL; END IF;
+    RETURN a[2]::bigint;
+  END IF;
   RETURN NULL;
 END $$;
 
@@ -343,7 +349,7 @@ BEGIN
   RETURN c.code_hash = p_hash;
 END $$;
 
--- Wrong passwords. 5 from one network, or 50 in all, pause that email for 15 minutes.
+-- Wrong passwords. 5 from one network, or 50 in all, pause that email (or resident's mobile number) for 15 minutes.
 CREATE TABLE password_failures (
   scope      text PRIMARY KEY,                  -- 'heba@x.com' or 'heba@x.com|197.1.2.3'
   failed     integer NOT NULL,
@@ -418,7 +424,7 @@ CREATE INDEX app_devices_staff_ix   ON app_devices (staff_id) WHERE staff_id IS 
 CREATE INDEX app_devices_cleanup_ix ON app_devices (expires_at);
 
 -- Changing the number a person signs in with. The person does it, not a compound.
---   both_codes: a code to the old number and one to the new number.
+--   old_code:   a code to the old number. Nobody proved the new one is theirs, so invitations to it aren't connected.
 --   id_check:   the old number is lost. Management checks an ID, everyone is told,
 --               and it only takes effect after 2 days, so it can still be stopped.
 CREATE TABLE login_changes (
@@ -426,7 +432,7 @@ CREATE TABLE login_changes (
   user_id             bigint NOT NULL REFERENCES users ON DELETE CASCADE,
   old_mobile          text NOT NULL,
   new_mobile          text NOT NULL CHECK (new_mobile ~ '^\+[1-9][0-9]{7,14}$'),
-  method              text NOT NULL CHECK (method IN ('both_codes','id_check')),
+  method              text NOT NULL CHECK (method IN ('old_code','id_check')),
   status              text NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','stopped')),
   old_verified_at     timestamptz,
   new_verified_at     timestamptz,
@@ -441,9 +447,9 @@ CREATE TABLE login_changes (
   CHECK (new_mobile <> old_mobile),
   CHECK (num_nonnulls(checked_compound_id, checked_by, apply_after) IN (0, 3)),
   CHECK ((status = 'open') = (finished_at IS NULL)),
-  CHECK (status <> 'done' OR (new_verified_at IS NOT NULL AND
-    CASE method WHEN 'both_codes' THEN old_verified_at IS NOT NULL
-                ELSE id_file_id IS NOT NULL AND apply_after IS NOT NULL AND finished_at >= apply_after END))
+  CHECK (status <> 'done' OR (
+    CASE method WHEN 'old_code' THEN old_verified_at IS NOT NULL
+                ELSE new_verified_at IS NOT NULL AND id_file_id IS NOT NULL AND apply_after IS NOT NULL AND finished_at >= apply_after END))
 );
 CREATE UNIQUE INDEX login_changes_open_uq ON login_changes (user_id) WHERE status = 'open';
 CREATE INDEX login_changes_due_ix ON login_changes (apply_after) WHERE status = 'open';
@@ -466,14 +472,12 @@ DECLARE c login_changes;
 BEGIN
   SELECT * INTO c FROM login_changes WHERE id = p_id AND status = 'open' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'login_change_not_open' USING ERRCODE = 'P0001'; END IF;
-  IF c.new_verified_at IS NULL
-     OR (c.method = 'both_codes' AND (c.old_verified_at IS NULL
-         OR least(c.old_verified_at, c.new_verified_at) < now() - interval '15 minutes'))
-     OR (c.method = 'id_check' AND (c.apply_after IS NULL OR c.apply_after > now())) THEN
+  IF (c.method = 'old_code' AND (c.old_verified_at IS NULL OR c.old_verified_at < now() - interval '15 minutes'))
+     OR (c.method = 'id_check' AND (c.new_verified_at IS NULL OR c.apply_after IS NULL OR c.apply_after > now())) THEN
     RAISE EXCEPTION 'login_change_not_ready' USING ERRCODE = 'P0001';
   END IF;
   UPDATE login_changes SET status = 'done', finished_at = now() WHERE id = c.id;
-  UPDATE users SET mobile = c.new_mobile WHERE id = c.user_id AND mobile = c.old_mobile;
+  UPDATE users SET mobile = c.new_mobile, mobile_proven = c.method = 'id_check' WHERE id = c.user_id AND mobile = c.old_mobile;
   IF NOT FOUND THEN RAISE EXCEPTION 'login_change_is_old' USING ERRCODE = 'P0001'; END IF;
   DELETE FROM web_sessions WHERE user_id = c.user_id;           -- sign in again with the new number
   DELETE FROM app_devices  WHERE user_id = c.user_id;
@@ -495,7 +499,7 @@ BEGIN
          apply_after = now() + interval '2 days' WHERE id = c.id;
   INSERT INTO staff_notifications (staff_id, alert, title, link)
   SELECT DISTINCT x.id, 'login_change'::staff_alert,
-         CASE x.language WHEN 'ar' THEN 'سيتغير رقم دخول أحد السكان خلال يومين' ELSE 'A resident''s sign-in number will change in 2 days' END, '/login-changes/' || c.id
+         CASE x.language WHEN 'ar' THEN 'سيتغير رقم دخول أحد السكان خلال يومين' ELSE 'A resident''s sign-in number will change in 2 days' END, '/profiles?kind=numbers'
     FROM unit_members m JOIN staff x ON x.compound_id = m.compound_id AND x.status = 'active'
     JOIN staff_permissions p ON p.staff_id = x.id AND p.page = 'profile_changes' AND p.level = 2
    WHERE m.user_id = c.user_id AND m.status = 'active';

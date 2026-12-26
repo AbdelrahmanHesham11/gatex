@@ -34,7 +34,7 @@ CREATE INDEX guest_passes_unit_ix    ON guest_passes (unit_id, visit_date DESC, 
 CREATE INDEX guest_passes_day_ix     ON guest_passes (compound_id, visit_date DESC, id DESC);
 CREATE INDEX guest_passes_active_ix  ON guest_passes (compound_id, visit_date) WHERE status = 'active';
 
--- How many passes each unit has for a day. The counter row makes the daily limit
+-- How many passes each unit has made for a day, cancelled ones included. The counter row makes the daily limit
 -- hold even when two phones press "create" at the same moment.
 CREATE TABLE pass_day_counts (
   unit_id bigint NOT NULL REFERENCES units,
@@ -66,7 +66,8 @@ BEGIN
   IF OLD.status = 'cancelled' OR (OLD.status = 'entered' AND NEW.status <> 'entered') THEN
     RAISE EXCEPTION 'pass_is_final' USING ERRCODE = 'P0001';
   END IF;
-  IF NEW.status = 'cancelled' THEN             -- a cancelled pass gives its place back
+  -- A pass counts even if the resident cancels it. Only management, or the household moving out, gives its place back.
+  IF NEW.status = 'cancelled' AND (NEW.cancelled_by_staff IS NOT NULL OR NEW.reason_code IS NOT DISTINCT FROM 'pass.moved_out') THEN
     UPDATE pass_day_counts SET used = used - 1 WHERE unit_id = OLD.unit_id AND day = OLD.visit_date;
   END IF;
   RETURN NEW;

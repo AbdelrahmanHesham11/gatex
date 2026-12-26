@@ -11,7 +11,7 @@ The files must run in order, as the database owner:
 
 ```sh
 createdb gatex
-cat database/schema/*.sql | psql -1 -v ON_ERROR_STOP=1 gatex
+cat residential_app/database/schema/*.sql | psql -1 -v ON_ERROR_STOP=1 gatex
 ```
 
 Database accounts belong to the whole server, so don't load two databases on one server at the same moment.
@@ -55,10 +55,19 @@ hex HMAC-SHA256 of `user:12:<expiry>` with the signing key. Without a valid one,
 | Every hour | `SELECT run_hourly_jobs();` |
 | Every day, after midnight in Cairo | `CALL run_daily_jobs();` |
 
+The resident backend already runs these (`lib/jobs.ts` there). Don't run them a second time from somewhere else.
+
+## Notifications
+
+Triggers in `15_notifications_and_push.sql` write them, so any API that changes a status tells the resident without doing anything.
+Each one also goes into `push_messages` for every phone the person uses, and the every-minute job sends them.
+
+The triggers in `17_dashboard_pages.sql` do the same for employees: each one is told only about pages they may open, unless they turned that alert off. These are kept for 6 months.
+
 ## Tests
 
 ```sh
-database/tests/run.sh       # about 12 seconds; add -v to see every check
+residential_app/database/tests/run.sh       # about 12 seconds; add -v to see every check
 ```
 
 It starts its own temporary PostgreSQL 16 server and removes it at the end, so it never touches another database.

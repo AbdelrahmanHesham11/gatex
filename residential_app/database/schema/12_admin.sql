@@ -41,12 +41,12 @@ BEGIN
 END $$;
 
 CREATE FUNCTION add_facility(p_staff bigint, p_admin bigint, p_compound bigint, p_name_en text, p_name_ar text, p_mode booking_mode,
-                             p_capacity smallint, p_max_per_booking smallint, p_start_times time[]) RETURNS bigint LANGUAGE plpgsql AS $$
+                             p_capacity smallint, p_max_per_booking smallint, p_minutes smallint, p_hours jsonb) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE v_id bigint;
 BEGIN
   PERFORM require_permission(p_staff, p_admin, 'add_facilities', p_compound);
-  INSERT INTO facilities (compound_id, name_en, name_ar, mode, capacity, max_per_booking, start_times)
-  VALUES (p_compound, p_name_en, p_name_ar, p_mode, p_capacity, p_max_per_booking, p_start_times) RETURNING id INTO v_id;
+  INSERT INTO facilities (compound_id, name_en, name_ar, mode, capacity, max_per_booking, session_minutes, hours)
+  VALUES (p_compound, p_name_en, p_name_ar, p_mode, p_capacity, p_max_per_booking, p_minutes, p_hours) RETURNING id INTO v_id;
   INSERT INTO activity_log (compound_id, staff_id, admin_id, section, action, about)
   VALUES (p_compound, p_staff, p_admin, 'facilities', 'Added a facility', p_name_en);
   RETURN v_id;
@@ -58,6 +58,15 @@ BEGIN
   IF p_staff IS NOT NULL AND EXISTS (SELECT 1 FROM role_permissions r WHERE r.role_id = p_role AND NOT EXISTS
        (SELECT 1 FROM staff_permissions p WHERE p.staff_id = p_staff AND p.page = r.page AND p.level >= r.level)) THEN
     RAISE EXCEPTION 'role_is_stronger_than_yours' USING ERRCODE = 'P0001';
+  END IF;
+END $$;
+
+-- Nor can they change somebody who can do more than they can.
+CREATE FUNCTION check_person_not_stronger(p_staff bigint, p_employee bigint) RETURNS void LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  IF p_staff IS NOT NULL AND EXISTS (SELECT 1 FROM staff_permissions x WHERE x.staff_id = p_employee AND NOT EXISTS
+       (SELECT 1 FROM staff_permissions p WHERE p.staff_id = p_staff AND p.page = x.page AND p.level >= x.level)) THEN
+    RAISE EXCEPTION 'stronger_than_you' USING ERRCODE = 'P0001';
   END IF;
 END $$;
 
@@ -85,6 +94,7 @@ BEGIN
   SELECT * INTO s FROM staff WHERE id = p_employee AND kind = 'office' FOR NO KEY UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'employee_not_found' USING ERRCODE = 'P0002'; END IF;
   PERFORM require_permission(p_staff, p_admin, 'team', s.compound_id);
+  PERFORM check_person_not_stronger(p_staff, s.id);
   PERFORM check_not_stronger(p_staff, p_role);
   UPDATE staff SET role_id = p_role WHERE id = s.id;
   INSERT INTO activity_log (compound_id, staff_id, admin_id, section, action, about) VALUES (s.compound_id, p_staff, p_admin,
@@ -99,6 +109,7 @@ BEGIN
   SELECT * INTO s FROM staff WHERE id = p_employee AND kind = 'office' FOR NO KEY UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'employee_not_found' USING ERRCODE = 'P0002'; END IF;
   PERFORM require_permission(p_staff, p_admin, 'team', s.compound_id);
+  PERFORM check_person_not_stronger(p_staff, s.id);
   IF p_staff IS NOT NULL AND p_level IS NOT NULL THEN
     PERFORM require_permission(p_staff, NULL, p_page, s.compound_id, p_level);       -- can't give what they don't have
   END IF;

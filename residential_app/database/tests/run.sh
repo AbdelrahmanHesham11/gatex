@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests the schema on its own temporary PostgreSQL server, then removes it. It never connects to another database.
-# Needs PostgreSQL 16 on this computer (initdb, pg_ctl, psql, pgbench). Usage: database/tests/run.sh
+# Needs PostgreSQL 16 on this computer (initdb, pg_ctl, psql, pgbench). Usage: residential_app/database/tests/run.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d /tmp/gatex-test.XXXXXX) || exit 1

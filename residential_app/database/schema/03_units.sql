@@ -160,7 +160,7 @@ BEGIN
   VALUES (v_compound, p_unit, 'tenant', p_ends, p_staff) RETURNING id INTO v_res;
   INSERT INTO unit_members (compound_id, unit_id, user_id, residency_id, role, status, full_name,
                             contract_mobile, added_by_staff_id, approved_at)
-  VALUES (v_compound, p_unit, (SELECT id FROM users WHERE mobile = p_mobile), v_res, 'tenant', 'active',
+  VALUES (v_compound, p_unit, (SELECT id FROM users WHERE mobile = p_mobile AND mobile_proven), v_res, 'tenant', 'active',
           p_name, p_mobile, p_staff, now());
   RETURN v_res;
 END $$;
@@ -248,7 +248,7 @@ BEGIN
   DELETE FROM web_sessions  WHERE user_id = p_user;
   DELETE FROM app_devices   WHERE user_id = p_user;
   DELETE FROM otp_codes     WHERE destination = v_mobile;
-  UPDATE users SET mobile = NULL, deleted_at = now(), current_unit_id = NULL WHERE id = p_user;
+  UPDATE users SET mobile = NULL, password_hash = NULL, deleted_at = now(), current_unit_id = NULL WHERE id = p_user;
 END $$;
 
 -- Fills residency_id from who is creating the row, so the API can't get it wrong.

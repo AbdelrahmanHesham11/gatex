@@ -30,14 +30,21 @@ select works('manager: record an office payment','insert into payments(compound_
 select works('manager: close an hour','select staff_close_slot(1,1,current_date+2,''10:00'',''booking.repairs'')');
 select works('manager: add an employee','select add_employee(1,null,1,''office'',''New'',''new@x.y'',null,2,null,''tok'')');
 select works('manager: approve ID check','select staff_approve_login(1,1)');
+select works('manager: approve a request','select decide_access(1,null,1,1,null,null)');
+select works('manager: reject a request with a reason','select decide_access(1,null,1,null,''access.unreadable'',null)');
+select works('manager: stop an employee','select set_employee_access(1,null,3,false)');
 select works('manager: remove an apartment','select staff_remove_unit(1,1)');
+select works('manager: import apartments','select 1 where not exists(select 1 from import_units(1,''f.xlsx'',''[{"row_no":1,"number":"C1","area":"a","type":"ap","owner_name":"Hala","owner_mobile":"+201000000077"}]'',true))');
+select works('manager: turn an alert off','insert into staff_alert_settings values(1,''new_request'',false)');
+select works('manager: cancel a guest pass','update guest_passes set status=''cancelled'',cancelled_at=now(),cancelled_by_staff=1,reason_code=''pass.security'' where id=1');
+select works('manager: change the office hours','update compounds set office_phone=''19888'' where id=1');
 
 -- AS gatex_dash staff:4
 select works('guard: scan a pass','select 1 from guard_scan(4,1,''codecodecodecodecode1'') where accepted or reject_reason is not null');
 
 -- AS gatex_admin admin:1
 select works('admin: new compound','select create_compound(1,''C'',''M'',''m@c.c'',''t1'')');
-select works('admin: add a facility','select add_facility(null,1,1,''Gym'',''جيم'',''shared'',10::smallint,2::smallint,''{10:00}'')');
+select works('admin: add a facility','select add_facility(null,1,1,''Gym'',''جيم'',''shared'',10::smallint,2::smallint,90::smallint,''{"5":["10:00","11:30"]}'')');
 select works('admin: change a role','select set_role_permission(1,1,''add_facilities'',2::smallint)');
 
 -- AS gatex_auth -
@@ -46,3 +53,12 @@ select works('sign-in: new session','insert into web_sessions(token_hash,user_id
 
 -- AS gatex_admin admin:3
 select works('Support admin rejects a request','update access_requests set status=''rejected'',reason_code=''access.unreadable'',decided_by_admin=3,decided_at=now() where id=1');
+
+-- AS gatex_app user:5
+select works('new person sees compounds to join','select * from open_compounds()');
+
+-- AS gatex_app -
+select works('guest opens the shared pass','select * from public_pass(''codecodecodecodecode1'')');
+
+-- AS gatex_app user:4
+select works('driver opens the Digital ID for the first time','insert into digital_ids(member_id,secret) values(4,''x'')');

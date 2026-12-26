@@ -14,11 +14,24 @@ select blocked('manager of B reads residents in A','select 1 from unit_members w
 select blocked('manager reads password hashes','select password_hash from staff');
 select blocked('manager reads Digital ID secrets','select secret from digital_ids');
 select blocked('manager reads sign-in numbers','select mobile from users');
+select blocked('manager reads residents'' passwords','select password_hash from users');
 select blocked('manager gives himself permissions directly','insert into staff_permissions values(2,''fees'',2)');
+select blocked('manager takes pushes with everyone''s phone tokens','select * from take_pushes(10)');
+select blocked('manager sends a notification directly','select tell(1,1,''news'',''/x'',''Hi'',''Hi'',null,null)');
 select blocked('manager deletes the activity log','delete from activity_log');
 select blocked('manager opens an ID photo from A','select 1 from files where id in(1,2)');
 
+select blocked('manager B: extend a rental of A','select staff_extend_rental(2,1,current_date+10)');
+select blocked('manager B: import as manager A','select 1 from import_units(1,''f'',''[{"row_no":1}]'',false)');
+select blocked('manager B: read alerts of somebody else','select 1 from staff_notifications where staff_id<>2');
+select blocked('manager B: write an alert to somebody','insert into staff_notifications(staff_id,alert,title) values(1,''new_request'',''x'')');
+select blocked('manager B: turn off alerts of somebody else','insert into staff_alert_settings values(1,''new_request'',false)');
+select blocked('manager B: tell employees by hand','select tell_staff(1,''units'',''new_request'',''/x'',''x'',''x'')');
+select blocked('manager B: delete an area of A','delete from areas where id=1');
+select blocked('manager B: change the settings of A','update compounds set office_phone=''1'' where id=1');
 -- AS gatex_dash staff:3
+select blocked('view only: import apartments','select 1 from import_units(3,''f'',''[{"row_no":1}]'',false)');
+select blocked('view only: extend a rental','select staff_extend_rental(3,1,current_date+10)');
 select blocked('view-only employee approves a sign-in number','select staff_approve_login(3,1)');
 
 -- AS gatex_dash staff:4
@@ -32,6 +45,13 @@ select blocked('injected query for other people''s mobile numbers','select mobil
 select blocked('resident reads another ID secret','select 1 from digital_ids where member_id<>1');
 select blocked('resident reads sign-in codes','select 1 from otp_codes');
 select blocked('resident reads sessions','select 1 from web_sessions');
+select blocked('resident reads the push queue','select 1 from push_messages');
+select blocked('resident queues a push','insert into push_messages(notification_id,device_id,next_at) values(1,1,now())');
+select blocked('resident takes pushes with everyone''s phone tokens','select * from take_pushes(10)');
+select blocked('resident makes another phone lose its pushes','select pushes_answered(''[{"n":1,"d":1,"gone":true}]'')');
+select blocked('resident sends a notification to someone','select tell(2,1,''news'',''/x'',''Hi'',''Hi'',null,null)');
+select blocked('resident writes a notification for someone','insert into notifications(user_id,compound_id,topic,title) values(2,1,''news'',''Hi'')');
+select blocked('resident starts the night job','select run_compound_day(1)');
 select blocked('resident becomes user 2 by changing the setting','with s as materialized (select set_config(''app.actor'',''user:2:9999999999:00'',true) v) select 1 from s, guest_passes where v is not null and created_by=2');
 select blocked('pass in a neighbour''s name','insert into guest_passes(share_code,compound_id,unit_id,created_by,guest_name,visit_date) values(''longenoughcode0000000003'',1,2,2,''Evil'',(now() at time zone ''Africa/Cairo'')::date)');
 select blocked('resident marks a pass as entered','update guest_passes set status=''entered'' where id=1');
@@ -89,6 +109,29 @@ select blocked('admin uploads a file in another admin''s name','insert into file
 select blocked('admin reads another admin''s password hash','select password_hash from admins');
 
 -- AS gatex_admin admin:2
+select blocked('admin reads residents'' passwords','select password_hash from users');
 select blocked('Setup admin approves a resident''s request','update access_requests set status=''approved'',unit_id=1,decided_by_admin=2,decided_at=now() where id=1');
 select blocked('Setup admin edits a role','select set_role_permission(2,6,''roles'',2::smallint)');
 select blocked('Setup admin pretends to be the super admin','select set_role_permission(1,6,''roles'',2::smallint)');
+
+-- AS gatex_app user:2
+select blocked('neighbour: author of a post they can''t see','select 1 where post_author_name(1) is not null');
+select blocked('neighbour: make a Digital ID for someone else','insert into digital_ids(member_id,secret) values(4,''x'')');
+select blocked('neighbour: add a document to another''s request','insert into access_request_documents(request_id,file_id,kind) values(1,2,''id_card_front'')');
+select blocked('resident: write request history','insert into access_request_events(request_id,event) values(1,''approved'')');
+select blocked('resident: sign in as anyone','select register_with_code(''+201000000001'',''\x00'',''en'',''\x01'')');
+select blocked('resident: read a password','select password_hash from users');
+select blocked('resident: change a password past the code','update users set password_hash=''\x01''');
+select blocked('resident: finish a sign-in','select finish_sign_in(1,''\x01'')');
+select blocked('resident: give a code back','select otp_not_sent(1)');
+
+-- AS gatex_app -
+select blocked('nobody: list compounds','select * from open_compounds()');
+select blocked('nobody: guess a pass','select * from public_pass(''aaaaaaaaaaaaaaaaaaaa'')');
+
+-- AS gatex_auth -
+select blocked('sign-in account: wrong code gives no account','select 1 where register_with_code(''+201000000001'',''\x00'',''en'',''\x01'') is not null');
+select blocked('sign-in account: save a password before the code was checked','with c as materialized (select create_otp(''sms'',''+201000000001'',''sign_in'',''\x07'')) select 1 from c where register_with_code(''+201000000001'',''\x07'',''en'',''\x01'') is not null');
+select blocked('sign-in account: change a password without a code','update users set password_hash=''\x01'' where id=1');
+select blocked('sign-in account: finish without the right password','select 1 where finish_sign_in(1,''\x01'')');
+select blocked('sign-in account: read passes through the shared page','select * from public_pass(''codecodecodecodecode1'')');

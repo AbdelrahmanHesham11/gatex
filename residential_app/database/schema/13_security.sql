@@ -83,7 +83,8 @@ CREATE INDEX unit_members_photo_ix ON unit_members (photo_file_id) WHERE photo_f
 -- 5. The API never calls the inner functions. These check who is asking first.
 CREATE FUNCTION staff_add_owner(p_staff bigint, p_unit bigint, p_user bigint, p_name text, p_mobile text) RETURNS bigint LANGUAGE plpgsql AS $$
 BEGIN PERFORM require_permission(p_staff, NULL, 'units', (SELECT compound_id FROM units WHERE id = p_unit));
-  RETURN add_owner(p_unit, p_user, p_name, p_mobile, p_staff); END $$;
+  -- somebody who already uses the app with this number gets in at once
+  RETURN add_owner(p_unit, coalesce(p_user, (SELECT id FROM users WHERE mobile = p_mobile AND mobile_proven AND deleted_at IS NULL)), p_name, p_mobile, p_staff); END $$;
 CREATE FUNCTION staff_start_rental(p_staff bigint, p_unit bigint, p_name text, p_mobile text, p_ends date) RETURNS bigint LANGUAGE plpgsql AS $$
 BEGIN PERFORM require_permission(p_staff, NULL, 'units', (SELECT compound_id FROM units WHERE id = p_unit));
   RETURN start_rental(p_unit, p_name, p_mobile, p_ends, p_staff); END $$;
@@ -174,12 +175,12 @@ GRANT EXECUTE ON FUNCTION create_otp, verify_otp, start_password_check, clear_pa
 GRANT SELECT, INSERT, UPDATE (previous_hash, refresh_hash, push_token, last_used_at, expires_at), DELETE ON app_devices TO gatex_auth;
 GRANT SELECT, INSERT, DELETE ON web_sessions TO gatex_auth;
 GRANT SELECT, INSERT, UPDATE (used_at) ON staff_links TO gatex_auth;
-GRANT SELECT (id, mobile, language, deleted_at), INSERT (mobile, language), UPDATE (last_sign_in_at) ON users TO gatex_auth;
+GRANT SELECT (id, mobile, language, deleted_at, password_hash), INSERT (mobile, language), UPDATE (last_sign_in_at) ON users TO gatex_auth;
 GRANT SELECT (id, compound_id, kind, status, email, mobile, password_hash, language), UPDATE (password_hash, status, last_sign_in_at) ON staff TO gatex_auth;
 GRANT SELECT, UPDATE (password_hash, totp_secret, totp_last_step, status, last_sign_in_at) ON admins TO gatex_auth;
 GRANT SELECT (id, status) ON compounds TO gatex_auth;
 GRANT SELECT (id, user_id, contract_mobile, status), UPDATE (user_id) ON unit_members TO gatex_auth;    -- link an invitation on first sign-in
-GRANT SELECT, INSERT, UPDATE (old_verified_at, new_verified_at) ON login_changes TO gatex_auth;
+GRANT SELECT, INSERT ON login_changes TO gatex_auth;
 GRANT EXECUTE ON FUNCTION complete_login_change TO gatex_auth;
 DO $$ DECLARE t text; BEGIN
   FOREACH t IN ARRAY ARRAY['app_devices','web_sessions','staff_links','users','staff','admins','compounds','unit_members','login_changes'] LOOP
@@ -327,6 +328,8 @@ DO $$ DECLARE t text; BEGIN
 GRANT SELECT (id, compound_id, kind, status, full_name, job_title, email, mobile, role_id, gate_id, last_sign_in_at) ON staff TO gatex_admin;
 GRANT SELECT (id, full_name, email, is_super, role_id, status, language, last_sign_in_at) ON admins TO gatex_admin;
 GRANT INSERT, UPDATE ON areas, unit_types, gates, facilities TO gatex_admin;
+GRANT EXECUTE ON FUNCTION facility_hours_ok TO gatex_dash, gatex_admin;
+GRANT EXECUTE ON FUNCTION facility_times, overlapping TO gatex_app, gatex_dash;
 GRANT INSERT (compound_id, admin_id, section, action, about, link) ON activity_log TO gatex_admin;
 GRANT INSERT (storage_key, content_type, size_bytes, uploaded_by_admin_id) ON files TO gatex_admin;
 GRANT INSERT (transfer_id, member_id, accepted, signed_file_id, recorded_by_admin) ON transfer_answers TO gatex_admin;   -- an owner's signed paper
@@ -345,9 +348,9 @@ DO $$ DECLARE t text; BEGIN
     EXECUTE format('CREATE POLICY jobs_all ON %I TO gatex_jobs USING (true) WITH CHECK (true)', t);
   END LOOP; END $$;
 GRANT SELECT ON compounds, units_daily TO gatex_jobs;
-GRANT SELECT, DELETE ON web_sessions, app_devices, pass_day_counts, facility_day_counts, notifications TO gatex_jobs;
+GRANT SELECT, DELETE ON web_sessions, app_devices, pass_day_counts, facility_day_counts, notifications, staff_notifications TO gatex_jobs;
 GRANT SELECT, UPDATE (status) ON guest_passes TO gatex_jobs;
-GRANT EXECUTE ON PROCEDURE run_daily_jobs TO gatex_jobs;
-GRANT EXECUTE ON FUNCTION run_hourly_jobs, publish_due_posts, ensure_partitions, rollup_gate_day, snapshot_units, snapshot_compound, create_monthly_fees TO gatex_jobs;
+GRANT EXECUTE ON PROCEDURE run_daily_jobs, run_daily_cleanup TO gatex_jobs;
+GRANT EXECUTE ON FUNCTION run_compound_day, run_hourly_jobs, publish_due_posts, ensure_partitions, rollup_gate_day, snapshot_units, snapshot_compound, create_monthly_fees TO gatex_jobs;
 -- helpers used inside the rules above
 GRANT EXECUTE ON FUNCTION actor, my_residencies, my_units, my_compounds, my_staff_compound TO gatex_auth, gatex_app, gatex_dash, gatex_admin, gatex_jobs;
