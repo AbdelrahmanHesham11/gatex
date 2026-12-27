@@ -85,6 +85,7 @@ function refresh() {
       keepTokens(tokens);
       return tokens.access_token;
     } catch (error) {
+      //comment: One lost reply ends the session here and the resident has to sign in again ~AbdoHe
       if (error instanceof ApiError && error.status === 401 && session.token() === old) session.end();
       throw error;
     } finally {

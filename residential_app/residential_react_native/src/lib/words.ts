@@ -10,7 +10,6 @@ const count = (n: number, one: string, two: string, few: string, many: string) =
 
 const words = {
   // general
-  appName: s('GateX', 'GateX'),
   cancel: s('Cancel', 'إلغاء'),
   done: s('Done', 'تم'),
   close: s('Close', 'إغلاق'),
@@ -29,7 +28,6 @@ const words = {
   optional: s('optional', 'اختياري'),
   apartment: s('Apartment', 'الوحدة'),
   mobile: s('Mobile number', 'رقم الموبايل'),
-  mobilePlaceholder: s('100 123 4567', '100 123 4567'),
   email: s('Email', 'البريد الإلكتروني'),
   date: s('Date', 'التاريخ'),
   time: s('Time', 'الوقت'),
@@ -41,11 +39,9 @@ const words = {
   family: s('Family', 'العائلة'),
   domestic_staff: s('Domestic staff', 'عمالة منزلية'),
   driver: s('Driver', 'سائق'),
-  callOffice: s('Call the office', 'اتصل بالإدارة'),
   offlineTitle: s('No internet connection', 'لا يوجد اتصال بالإنترنت'),
   offlineBody: s('Check your Wi-Fi or mobile data.', 'تحقق من الواي فاي أو بيانات الهاتف.'),
   failedTitle: s('This didn’t load', 'تعذّر التحميل'),
-  updateNow: s('This page is no longer available.', 'هذه الصفحة لم تعد متاحة.'),
 
   // tabs
   home: s('Home', 'الرئيسية'),
@@ -118,7 +114,6 @@ const words = {
   id_card_front: s('ID card, front', 'البطاقة، الوجه الأمامي'),
   id_card_back: s('ID card, back', 'البطاقة، الوجه الخلفي'),
   addFile: s('Add a photo or PDF', 'أضف صورة أو ملف PDF'),
-  fileAdded: s('Added', 'تمت الإضافة'),
   remove: s('Remove', 'إزالة'),
   uploading: s('Uploading…', 'جارٍ الرفع…'),
   documentsHint: s('Only management sees these.', 'لا يراها إلا الإدارة.'),
@@ -140,7 +135,6 @@ const words = {
   detailsSent: s('Apartment details sent', 'تم إرسال بيانات الوحدة'),
   managementReview: s('Management review', 'مراجعة الإدارة'),
   fromManagement: s('From management', 'من الإدارة'),
-  sendNewDocument: s('Send a new document', 'إرسال مستند جديد'),
   sendCorrected: s('Send corrected details', 'إرسال بيانات صحيحة'),
   cancelRequest: s('Cancel request', 'إلغاء الطلب'),
   cancelRequestAsk: s('Cancel this request?', 'إلغاء هذا الطلب؟'),
@@ -272,7 +266,6 @@ const words = {
   cancelBooking: s('Cancel booking', 'إلغاء الحجز'),
   cancelBookingAsk: s('Cancel this booking?', 'إلغاء هذا الحجز؟'),
   bookingCancelled: s('Booking cancelled', 'تم إلغاء الحجز'),
-  bookedFor: s('Booked for', 'الحجز لـ'),
 
   // maintenance
   newRequest: s('New request', 'طلب جديد'),
@@ -303,7 +296,6 @@ const words = {
   startsWhen: s('Starts when the technician calls you', 'يبدأ عندما يتصل بك الفني'),
   endsWhen: s('When the technician finishes the work', 'عندما ينهي الفني العمل'),
   technician: s('Technician', 'الفني'),
-  contactManagement: s('Contact management', 'تواصل مع الإدارة'),
   callManagement: s('Call management', 'اتصل بالإدارة'),
   rateTitle: s('How did it go?', 'ما تقييمك للإصلاح؟'),
   rateHint: s('Tap a star to rate the repair.', 'اضغط على نجمة لتقييم الإصلاح.'),

@@ -473,6 +473,7 @@ BEGIN
     RAISE EXCEPTION 'login_change_not_ready' USING ERRCODE = 'P0001';
   END IF;
   UPDATE login_changes SET status = 'done', finished_at = now() WHERE id = c.id;
+ --comment: The sign-in number changes without checking the new one atypo  can give a stranger the account ~AbdoHe
   UPDATE users SET mobile = c.new_mobile, mobile_proven = c.method = 'id_check' WHERE id = c.user_id AND mobile = c.old_mobile;
   IF NOT FOUND THEN RAISE EXCEPTION 'login_change_is_old' USING ERRCODE = 'P0001'; END IF;
   DELETE FROM web_sessions WHERE user_id = c.user_id;           -- sign in again with the new number

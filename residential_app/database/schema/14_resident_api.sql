@@ -20,6 +20,7 @@ BEGIN
    WHERE destination = p_mobile AND purpose = 'sign_in' AND code_hash = p_hash AND used_at > now() - interval '1 minute' AND expires_at > now();
   IF NOT FOUND THEN RETURN NULL; END IF;
   INSERT INTO users (mobile, language) VALUES (p_mobile, p_language) ON CONFLICT (mobile) DO NOTHING;
+  --comment: Signing up with a number that already has an account just resets its password so whoever gets the code owns the account ~AbdoHe
   UPDATE users SET password_hash = p_password, mobile_proven = true, last_sign_in_at = now() WHERE mobile = p_mobile RETURNING id INTO v_user;
   DELETE FROM app_devices  WHERE user_id = v_user;
   DELETE FROM web_sessions WHERE user_id = v_user;

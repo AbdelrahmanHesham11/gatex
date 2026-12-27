@@ -99,7 +99,6 @@ export function useAction() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       return { value };
     } catch (e) {
-      if (__DEV__) console.log('action failed', e);
       reportError(e);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setError(text(e));
