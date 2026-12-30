@@ -1,11 +1,25 @@
 import { OPTIONS } from "@/lib/api";
 import { notFound } from "@/lib/errors";
 import { byId } from "@/lib/fields";
-import { dash } from "@/lib/staff";
+import { dash, log } from "@/lib/staff";
 import { storage } from "@/lib/storage";
 
-/** Contracts, ID cards and residents' photos open only for employees who can open the page they belong to. */
-//comment: Opening an ID card or contract isn't logged, we can't tell who looked at it ~AbdoHe
+/** Whose contract or ID card this is. Nothing for photos: they load by themselves on every page and would fill the log. */
+const PAPER = `
+  SELECT CASE WHEN d.kind::text LIKE 'id_card%' THEN 'Opened an ID card' ELSE 'Opened a contract' END AS action, r.full_name || ', ' || r.unit_number AS about
+    FROM access_request_documents d JOIN access_requests r ON r.id = d.request_id WHERE d.file_id = $1
+  UNION ALL
+  SELECT CASE WHEN o.buyer_id_file_id = $1 THEN 'Opened an ID card' ELSE 'Opened a contract' END, o.buyer_name || ', ' || u.number
+    FROM ownership_transfers o JOIN units u ON u.id = o.unit_id WHERE $1 IN (o.contract_file_id, o.buyer_id_file_id)
+  UNION ALL
+  SELECT 'Opened an ID card', coalesce((SELECT string_agg(DISTINCT m.full_name || ', ' || u.number, '; ') FROM unit_members m JOIN units u ON u.id = m.unit_id WHERE m.user_id = c.user_id AND m.status = 'active'), 'Change ' || c.id)
+    FROM login_changes c WHERE c.id_file_id = $1
+  LIMIT 1`;
+
+/**
+ * Contracts, ID cards and residents' photos open only for employees who can open the page they belong to.
+ * Opening a contract or an ID card is written in the activity log first. Without that line the file isn't sent.
+ */
 export const GET = dash(null, 0, byId, async ({ db, staff, params }) => {
   const [file] = await db<{ storage_key: string; content_type: string }>(
     `SELECT f.storage_key, f.content_type FROM files f WHERE f.id = $1 AND (
@@ -21,6 +35,8 @@ export const GET = dash(null, 0, byId, async ({ db, staff, params }) => {
   if (!file) throw notFound();
   const stored = await storage().get(file.storage_key);
   if (!stored) throw notFound();
+  const [paper] = await db<{ action: string; about: string }>(PAPER, [params.id]);
+  if (paper) await log(db, staff, "approvals", paper.action, paper.about);
   return new Response(stored.body, { headers: { "Content-Type": file.content_type, "Content-Disposition": file.content_type.startsWith("image/") ? "inline" : `attachment; filename="document-${params.id}.pdf"` } });
 });
 export { OPTIONS };

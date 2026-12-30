@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
 import pg from "pg";
+import { codeAt } from "../lib/totp.ts";
 
 const env = process.env as Record<string, string>;
 const WEB = "https://gatex.test", PASSWORD = "Copper-door 58";
@@ -32,7 +33,7 @@ async function done(r: Response) {
   const text = Buffer.from(await r.arrayBuffer());
   let json: any;
   try { json = JSON.parse(text.toString()); } catch { /* a file or nothing */ }
-  return { status: r.status, json, cookie: r.headers.get("set-cookie")?.split(";")[0], setCookie: r.headers.get("set-cookie") };
+  return { status: r.status, json, cookie: r.headers.get("set-cookie")?.split(";")[0], device: r.headers.getSetCookie()[1]?.split(";")[0], setCookie: r.headers.get("set-cookie") };
 }
 const ok = async (method: string, path: string, cookie: string, body?: unknown) => {
   const r = await call(method, path, cookie, body);
@@ -45,12 +46,25 @@ const refused = async (code: string, method: string, path: string, cookie: strin
 };
 const link = (to: string) => mails.findLast((m) => m.to === to)!.text.match(/#([\w-]{43})/)![1];
 const forgot = async (email: string) => { const r = await call("POST", "/auth/forgot", undefined, { email }); assert.equal(r.status, 200, JSON.stringify(r.json)); await new Promise((r) => setTimeout(r, 300)); };
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const bytesOf = (text: string) => Buffer.from([...text].map((l) => LETTERS.indexOf(l).toString(2).padStart(5, "0")).join("").match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+const step = () => Math.floor(Date.now() / 30_000);
+const apps: Record<string, Buffer> = {}; // everybody's authenticator app
+/** The code after a right password. */
+async function code(email: string, next: any, device?: string) {
+  if (next.step === "set_up") apps[email] = bytesOf(next.secret);
+  await sql("UPDATE staff SET totp_last_step = 0 WHERE lower(email) = lower($1) AND totp_last_step IS NOT NULL", [email]); // no waiting 30 seconds
+  return call("POST", "/auth/code", device, { ticket: next.ticket, code: codeAt(apps[email], step()) });
+}
+const password = (email: string, device?: string, word = PASSWORD) => call("POST", "/auth/sign-in", device, { email, password: word });
 async function enter(email: string) {
   await sql("DELETE FROM staff_links");
   await forgot(email);
   const r = await call("POST", "/auth/password", undefined, { token: link(email), password: PASSWORD });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  return r.cookie!;
+  const done = await code(email, r.json);
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  return done.cookie!;
 }
 const JPEG = Buffer.from("ffd8ffe000104a46494600010100000100010000ffda0008010100003f00d2cf20ffd9", "hex");
 const today = async (plus = 0) => String((await sql("SELECT ((now() AT TIME ZONE 'Africa/Cairo')::date + $1::int)::text AS d", [plus]))[0].d);
@@ -66,7 +80,9 @@ after(async () => { resend.close(); await db.end(); });
 
 describe("employees sign in", () => {
   test("with a password, in a cookie scripts can't read", async () => {
-    const r = await call("POST", "/auth/sign-in", undefined, { email: "MA@gatex.test", password: PASSWORD });
+    const first = await password("MA@gatex.test");
+    assert.deepEqual([first.status, first.json.step, first.setCookie], [200, "code", null]); // the password alone opens nothing
+    const r = await code("ma@gatex.test", first.json);
     assert.equal(r.status, 200);
     assert.match(r.setCookie!, /^__Host-gatex-dash=.*HttpOnly; SameSite=Strict; Secure$/);
     const [{ password_hash }] = await sql("SELECT password_hash FROM staff WHERE id = 1");
@@ -91,7 +107,49 @@ describe("employees sign in", () => {
     const both = await Promise.all([1, 2].map(() => call("POST", "/auth/password", undefined, { token, password: PASSWORD })));
     assert.deepEqual(both.map((r) => r.status).sort(), [200, 422]);
     assert.equal((await call("GET", "/me", view)).status, 401); // the older session ended
-    view = both.find((r) => r.status === 200)!.cookie!;
+    const right = both.find((r) => r.status === 200)!;
+    assert.deepEqual([right.json.step, right.setCookie], ["code", null]); // the email alone doesn't get past the code
+    view = (await code("va@gatex.test", right.json)).cookie!;
+  });
+  test("the code: right, once, soon, and after this password only", async () => {
+    const send = (ticket: string, code: string) => call("POST", "/auth/code", undefined, { ticket, code });
+    const why = async (ticket: string, code: string) => (await send(ticket, code)).json?.error?.code;
+    await sql("DELETE FROM password_failures");
+    const { ticket } = (await password("mb@gatex.test")).json, app = apps["mb@gatex.test"];
+    await sql("UPDATE staff SET totp_last_step = 0 WHERE id = 2");
+    const now = step(), good = codeAt(app, now);
+    assert.equal(await why(ticket, codeAt(app, now - 5)), "wrong_code"); // an old one
+    assert.equal(await why(ticket, codeAt(apps["ma@gatex.test"], now)), "wrong_code"); // of somebody else
+    assert.equal(await why("A".repeat(200), good), "sign_in_again");
+    assert.equal(await why(ticket.slice(0, -2) + (ticket.endsWith("AA") ? "BB" : "AA"), good), "sign_in_again");
+    const both = await Promise.all([send(ticket, good), send(ticket, good)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 422]); // once, also at the same moment
+    const [{ totp_secret }] = await sql("SELECT totp_secret FROM staff WHERE id = 2");
+    assert.ok(!totp_secret.includes(app)); // encrypted
+    // A new password ends a ticket made with the old one
+    await sql("UPDATE staff SET password_hash = password_hash || ' ', totp_last_step = 0 WHERE id = 2");
+    assert.equal(await why(ticket, codeAt(app, step())), "sign_in_again");
+    await sql("UPDATE staff SET password_hash = rtrim(password_hash) WHERE id = 2");
+    // Guessing codes stops, even from many places
+    await sql("DELETE FROM password_failures");
+    const guesses = await Promise.all(Array.from({ length: 30 }, () => why(ticket, codeAt(app, now - 9))));
+    assert.deepEqual([guesses.filter((g) => g === "wrong_code").length, guesses.filter((g) => g === "too_many_codes").length], [10, 20]);
+    await sql("DELETE FROM password_failures");
+  });
+  test("strangers' wrong passwords don't lock out a computer the employee used before", async () => {
+    await sql("DELETE FROM password_failures");
+    const { device } = await code("mb@gatex.test", (await password("mb@gatex.test")).json);
+    assert.match(device!, /^__Host-gatex-dash-device=/);
+    await sql("INSERT INTO password_failures VALUES ('mb@gatex.test', 50, now()), ('ma@gatex.test', 50, now())");
+    assert.equal((await password("mb@gatex.test")).json.error.code, "too_many_passwords"); // a new computer
+    const known = await password("mb@gatex.test", device);
+    assert.equal(known.json.step, "code"); // the code is still needed
+    assert.equal((await code("mb@gatex.test", known.json, device)).status, 200);
+    assert.equal((await password("ma@gatex.test", device)).json.error.code, "too_many_passwords"); // it is only for that employee
+    assert.equal((await password("mb@gatex.test", device!.slice(0, -1) + (device!.endsWith("0") ? "1" : "0"))).json.error.code, "too_many_passwords"); // made up
+    for (let i = 0; i < 5; i++) assert.equal((await password("mb@gatex.test", device, "wrong")).status, 422);
+    assert.equal((await password("mb@gatex.test", device, "wrong")).json.error.code, "too_many_passwords"); // and it can't guess either
+    await sql("DELETE FROM password_failures");
   });
   test("another website can't use the cookie", async () => {
     assert.equal((await call("PATCH", "/me", a, { theme: "dark" }, null)).status, 403);
@@ -291,7 +349,7 @@ describe("the work", () => {
     mailWorks = true;
     assert.equal(office.emailed, false);
     assert.equal((await ok("POST", `/team/${office.id}/invite`, a)).emailed, true);
-    const nour = (await call("POST", "/auth/password", undefined, { token: link("nour@gatex.test"), password: PASSWORD })).cookie!;
+    const nour = (await code("nour@gatex.test", (await call("POST", "/auth/password", undefined, { token: link("nour@gatex.test"), password: PASSWORD })).json)).cookie!;
     assert.equal((await ok("GET", "/me", nour)).can.fees, undefined);
     await ok("PATCH", `/team/${office.id}`, a, { change: "permissions", can: { team: 2, fees: 1, add_employees: 2 } });
     assert.deepEqual((await ok("GET", "/me", nour)).can, { team: 2, fees: 1, add_employees: 2 });
@@ -303,6 +361,21 @@ describe("the work", () => {
     assert.equal((await call("GET", "/me", nour)).status, 401);
     assert.equal((await call("POST", "/auth/sign-in", undefined, { email: "nour@gatex.test", password: PASSWORD })).status, 422);
   });
+  test("a manager resets the codes of somebody who lost their phone", async () => {
+    const lost = await enter("va@gatex.test");
+    assert.equal((await ok("GET", "/team", a)).people.find((p: any) => p.id === 3).second_step, true);
+    await refused("not_yourself", "PATCH", "/team/1", a, { change: "second_step" });
+    assert.equal((await call("PATCH", "/team/3", b, { change: "second_step" })).status, 404); // another compound
+    assert.equal((await call("PATCH", "/team/1", lost, { change: "second_step" })).status, 403);
+    await ok("PATCH", "/team/3", a, { change: "second_step" });
+    assert.equal((await call("GET", "/me", lost)).status, 401);
+    const next = (await password("va@gatex.test")).json;
+    assert.equal(next.step, "set_up");
+    assert.match(next.link, /^otpauth:\/\/totp\/GateX%3Ava%40gatex\.test\?secret=[A-Z2-7]{32}&issuer=GateX$/);
+    view = (await code("va@gatex.test", next)).cookie!;
+    assert.equal((await call("POST", "/auth/code", undefined, { ticket: next.ticket, code: codeAt(apps["va@gatex.test"], step()) })).json.error.code, "sign_in_again"); // the setup works once
+    assert.equal((await ok("GET", "/activity?section=settings_team&q=ViewA", a)).lines[0].action, "Reset the sign-in codes");
+  });
   test("ID cards open only for employees who review them", async () => {
     const [{ id: file }] = await sql("INSERT INTO files (storage_key, content_type, size_bytes, uploaded_by_user_id) VALUES ('dash-test', 'image/jpeg', 1, 5) RETURNING id::int");
     const [{ id }] = await sql("INSERT INTO access_requests (compound_id, user_id, unit_number, role, full_name) VALUES (1, 5, 'A2', 'owner', 'Eve') RETURNING id::int").catch(() => sql("SELECT id::int FROM access_requests WHERE user_id = 5 LIMIT 1"));
@@ -313,6 +386,45 @@ describe("the work", () => {
     const query = async (cookie: string) => (await call("GET", `/files/${file}`, cookie)).json?.error?.code;
     assert.equal(await query(await enter("fix@gatex.test")), "not_found");
     assert.equal((await sql("SELECT count(*)::int AS n FROM activity_log WHERE staff_id = 1"))[0].n > 10, true);
+  });
+  test("opening a contract or an ID card is written in the log, with who and whose", async () => {
+    // Real files, given to the residents they belong to
+    const fileOf = async (user: number) => {
+      const { id } = await ok("POST", "/files", a, JPEG);
+      await sql("UPDATE files SET uploaded_by_staff_id = NULL, uploaded_by_user_id = $2 WHERE id = $1", [id, user]);
+      return id as number;
+    };
+    const opened = () => sql("SELECT staff_id::int, action, about FROM activity_log WHERE action LIKE 'Opened a%' AND action <> 'Opened an hour' ORDER BY id");
+    const start = (await opened()).length;
+    const last = async () => (await opened()).slice(start);
+    const idCard = await fileOf(5), contract = await fileOf(5), sale = await fileOf(1), buyer = await fileOf(1), lost = await fileOf(1), photo = (await ok("POST", "/files", a, JPEG)).id;
+    const [request] = await sql("SELECT id::int, full_name || ', ' || unit_number AS about FROM access_requests WHERE user_id = 5 AND compound_id = 1 AND status IN ('waiting', 'document_needed') LIMIT 1");
+    await sql("INSERT INTO access_request_documents (request_id, file_id, kind) VALUES ($1, $2, 'id_card_back'), ($1, $3, 'rental_contract')", [request.id, idCard, contract]);
+    await sql("UPDATE ownership_transfers SET status = 'cancelled' WHERE unit_id = 1 AND status = 'waiting'");
+    await sql("INSERT INTO ownership_transfers (compound_id, unit_id, requested_by, buyer_name, buyer_mobile, contract_file_id, buyer_id_file_id) VALUES (1, 1, 1, 'Salma', '+201000000055', $1, $2)", [sale, buyer]);
+    await sql("UPDATE login_changes SET status = 'stopped', finished_at = now() WHERE user_id = 1 AND status = 'open'");
+    await sql("INSERT INTO login_changes (user_id, old_mobile, new_mobile, method, new_verified_at, id_file_id) VALUES (1, '+201000000001', '+201099999998', 'id_check', now(), $1)", [lost]);
+
+    for (const file of [idCard, contract, sale, buyer, lost, photo]) assert.equal((await call("GET", `/files/${file}`, a)).status, 200);
+    const lines = await last();
+    assert.deepEqual(lines.map((l) => l.action), ["Opened an ID card", "Opened a contract", "Opened a contract", "Opened an ID card", "Opened an ID card"]); // nothing for the photo
+    assert.ok(lines.every((l) => l.staff_id === 1));
+    assert.equal(lines[0].about, request.about);
+    assert.match(lines[2].about, /^Salma, /);
+    assert.match(lines[4].about, /^Omar A\., A1/);
+    assert.equal((await ok("GET", "/activity?section=approvals&q=salma", a)).lines[0].action, "Opened an ID card");
+
+    await call("GET", `/files/${idCard}`, a); // each time counts
+    assert.equal((await last()).length, 6);
+    assert.equal((await call("GET", `/files/${idCard}`, b)).status, 404); // refused, so nobody saw it
+    assert.equal((await last()).length, 6);
+
+    // No line, no file
+    await sql("CREATE FUNCTION no_log() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''broken''; END'");
+    await sql("CREATE TRIGGER no_log BEFORE INSERT ON activity_log FOR EACH ROW EXECUTE FUNCTION no_log()");
+    try { assert.equal((await call("GET", `/files/${idCard}`, a)).json.error.code, "broken"); } finally { await sql("DROP TRIGGER no_log ON activity_log"); await sql("DROP FUNCTION no_log()"); }
+    await sql("DELETE FROM login_changes WHERE id_file_id = $1", [lost]);
+    await sql("UPDATE ownership_transfers SET status = 'cancelled' WHERE contract_file_id = $1", [sale]);
   });
 
   test("apartments: a rental from start to end, and people", async () => {

@@ -34,4 +34,10 @@ export async function pick(source: Source, square = false): Promise<Picked | nul
 }
 export class CameraOff extends Error {}
 
-export const upload = async (picked: Picked) => (await api.upload(new File(picked.uri))).id;
+// When the step after the upload fails, trying again sends the same file number and not a second copy
+const uploaded = new WeakMap<Picked, number>();
+export async function upload(picked: Picked): Promise<number> {
+  const id = uploaded.get(picked) ?? (await api.upload(new File(picked.uri))).id;
+  uploaded.set(picked, id);
+  return id;
+}

@@ -112,6 +112,8 @@ CREATE TABLE staff (
   email           text,
   mobile          text CHECK (mobile ~ '^\+[1-9][0-9]{7,14}$'),
   password_hash   text,                       -- office only; argon2id/bcrypt, never plain
+  totp_secret     bytea,                      -- office only: their authenticator app, encrypted by the API. Empty = set up at the next sign-in
+  totp_last_step  bigint,                     -- the last code used, so it can't be used twice
   role_id         bigint REFERENCES roles,    -- office only; empty = custom permissions
   photo_file_id   bigint REFERENCES files,
   language        app_language NOT NULL DEFAULT 'en',
@@ -281,7 +283,8 @@ CREATE TABLE otp_limits (
   scope       text PRIMARY KEY CHECK (scope IN ('whatsapp','sms','per_number','per_ip','per_number_ip')),
   max_per_day integer NOT NULL CHECK (max_per_day >= 0)
 );
-INSERT INTO otp_limits VALUES ('whatsapp', 1000), ('sms', 100), ('per_number', 8), ('per_ip', 50), ('per_number_ip', 4);
+-- per_ip is high because a whole compound can sign up on one Wi-Fi, and phone companies share addresses too.
+INSERT INTO otp_limits VALUES ('whatsapp', 1000), ('sms', 100), ('per_number', 8), ('per_ip', 300), ('per_number_ip', 4);
 
 -- Codes sent today: one row per channel and one per mobile number.
 CREATE TABLE otp_daily_usage (
@@ -347,15 +350,19 @@ END $$;
 
 -- Wrong passwords. 5 from one network, or 50 in all, pause that email (or resident's mobile number) for 15 minutes.
 CREATE TABLE password_failures (
-  scope      text PRIMARY KEY,                  -- 'heba@x.com' or 'heba@x.com|197.1.2.3'
+  scope      text PRIMARY KEY,                  -- 'heba@x.com', 'heba@x.com|197.1.2.3' or 'ip:197.1.2.3'
   failed     integer NOT NULL,
   first_at   timestamptz NOT NULL
 );
 -- Call BEFORE checking the password. It counts first, so parallel guesses can't slip through.
-CREATE FUNCTION start_password_check(p_email text, p_ip text) RETURNS boolean LANGUAGE plpgsql AS $$
+-- The last one stops a network that tries many people. Right passwords are taken off again, so a busy Wi-Fi isn't stopped.
+-- p_device = a computer that signed in as this person before. It has its own 5 tries, so strangers who type wrong passwords
+-- from elsewhere can't lock the person out. p_most = tries from all other places together.
+CREATE FUNCTION start_password_check(p_email text, p_ip text, p_device text DEFAULT NULL, p_most integer DEFAULT 50) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE v_ok boolean := true; v_n integer; x record;
 BEGIN
-  FOR x IN SELECT * FROM (VALUES (lower(p_email), 50), (lower(p_email) || '|' || p_ip, 5)) v(scope, most) LOOP
+  FOR x IN SELECT * FROM (VALUES (lower(p_email), p_most, false), (lower(p_email) || '|' || p_ip, 5, false), ('ip:' || p_ip, 300, false),
+                                 (lower(p_email) || '|device:' || p_device, 5, true)) v(scope, most, known) WHERE known = (p_device IS NOT NULL) LOOP
     INSERT INTO password_failures AS f VALUES (x.scope, 1, clock_timestamp())
     ON CONFLICT (scope) DO UPDATE SET
       failed   = CASE WHEN f.first_at < clock_timestamp() - interval '15 minutes' THEN 1 ELSE f.failed + 1 END,
@@ -365,9 +372,11 @@ BEGIN
   END LOOP;
   RETURN v_ok;
 END $$;
--- Call after a right password and code.
-CREATE FUNCTION clear_password_failures(p_email text, p_ip text) RETURNS void LANGUAGE sql AS $$
-  DELETE FROM password_failures WHERE scope IN (lower(p_email), lower(p_email) || '|' || p_ip);
+-- Call after a right password, and again (with 'code:…') after a right code.
+CREATE FUNCTION clear_password_failures(p_email text, p_ip text, p_device text DEFAULT NULL) RETURNS void LANGUAGE sql AS $$
+  DELETE FROM password_failures WHERE p_device IS NOT NULL AND scope = lower(p_email) || '|device:' || p_device;
+  DELETE FROM password_failures WHERE p_device IS NULL AND scope IN (lower(p_email), lower(p_email) || '|' || p_ip);
+  UPDATE password_failures SET failed = failed - 1 WHERE p_device IS NULL AND scope = 'ip:' || p_ip AND failed > 0;
 $$;
 
 -- Links in emails: first password after an invitation, or a password reset (1 hour).
@@ -406,7 +415,8 @@ CREATE TABLE app_devices (
   user_id            bigint REFERENCES users ON DELETE CASCADE,
   staff_id           bigint REFERENCES staff ON DELETE CASCADE,
   refresh_hash       bytea NOT NULL UNIQUE,
-  previous_hash      bytea UNIQUE,            -- seen again = stolen token: delete the row
+  previous_hash      bytea UNIQUE,            -- seen again before `received` = the answer got lost; after it = a copied token
+  received           boolean NOT NULL DEFAULT false,  -- the phone has used what came with refresh_hash, so it has it
   push_token         text,
   created_at         timestamptz NOT NULL DEFAULT now(),
   last_used_at       timestamptz NOT NULL DEFAULT now(),
@@ -420,7 +430,7 @@ CREATE INDEX app_devices_staff_ix   ON app_devices (staff_id) WHERE staff_id IS 
 CREATE INDEX app_devices_cleanup_ix ON app_devices (expires_at);
 
 -- Changing the number a person signs in with. The person does it, not a compound.
---   old_code:   a code to the old number. Nobody proved the new one is theirs, so invitations to it aren't connected.
+--   old_code:   a code to the old number and one to the new. Without the second, a typing mistake gives the account to a stranger.
 --   id_check:   the old number is lost. Management checks an ID, everyone is told,
 --               and it only takes effect after 2 days, so it can still be stopped.
 CREATE TABLE login_changes (
@@ -444,8 +454,8 @@ CREATE TABLE login_changes (
   CHECK (num_nonnulls(checked_compound_id, checked_by, apply_after) IN (0, 3)),
   CHECK ((status = 'open') = (finished_at IS NULL)),
   CHECK (status <> 'done' OR (
-    CASE method WHEN 'old_code' THEN old_verified_at IS NOT NULL
-                ELSE new_verified_at IS NOT NULL AND id_file_id IS NOT NULL AND apply_after IS NOT NULL AND finished_at >= apply_after END))
+    new_verified_at IS NOT NULL AND CASE method WHEN 'old_code' THEN old_verified_at IS NOT NULL
+                ELSE id_file_id IS NOT NULL AND apply_after IS NOT NULL AND finished_at >= apply_after END))
 );
 CREATE UNIQUE INDEX login_changes_open_uq ON login_changes (user_id) WHERE status = 'open';
 CREATE INDEX login_changes_due_ix ON login_changes (apply_after) WHERE status = 'open';
@@ -468,13 +478,13 @@ DECLARE c login_changes;
 BEGIN
   SELECT * INTO c FROM login_changes WHERE id = p_id AND status = 'open' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'login_change_not_open' USING ERRCODE = 'P0001'; END IF;
-  IF (c.method = 'old_code' AND (c.old_verified_at IS NULL OR c.old_verified_at < now() - interval '15 minutes'))
-     OR (c.method = 'id_check' AND (c.new_verified_at IS NULL OR c.apply_after IS NULL OR c.apply_after > now())) THEN
+  IF c.new_verified_at IS NULL
+     OR (c.method = 'old_code' AND (c.old_verified_at IS NULL OR least(c.old_verified_at, c.new_verified_at) < now() - interval '15 minutes'))
+     OR (c.method = 'id_check' AND (c.apply_after IS NULL OR c.apply_after > now())) THEN
     RAISE EXCEPTION 'login_change_not_ready' USING ERRCODE = 'P0001';
   END IF;
   UPDATE login_changes SET status = 'done', finished_at = now() WHERE id = c.id;
- --comment: The sign-in number changes without checking the new one atypo  can give a stranger the account ~AbdoHe
-  UPDATE users SET mobile = c.new_mobile, mobile_proven = c.method = 'id_check' WHERE id = c.user_id AND mobile = c.old_mobile;
+  UPDATE users SET mobile = c.new_mobile, mobile_proven = true WHERE id = c.user_id AND mobile = c.old_mobile;
   IF NOT FOUND THEN RAISE EXCEPTION 'login_change_is_old' USING ERRCODE = 'P0001'; END IF;
   DELETE FROM web_sessions WHERE user_id = c.user_id;           -- sign in again with the new number
   DELETE FROM app_devices  WHERE user_id = c.user_id;

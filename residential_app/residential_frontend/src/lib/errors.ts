@@ -35,6 +35,9 @@ export function explain(error: unknown, t: T): string {
     case 'not_found': case 'unit_not_found': return t("This isn't there anymore.", 'هذا لم يعد موجودًا.');
     case 'wrong_password': return t('The email or the password is wrong.', 'البريد الإلكتروني أو كلمة المرور غير صحيحة.');
     case 'too_many_passwords': return t('Too many tries. Wait 15 minutes, or choose a new password.', 'محاولات كثيرة. انتظر 15 دقيقة أو اختر كلمة مرور جديدة.');
+    case 'wrong_code': return t("This code isn't right. Wait for the next one in the app and type that.", 'الرمز غير صحيح. انتظر الرمز التالي في التطبيق واكتبه.');
+    case 'too_many_codes': return t('Too many wrong codes. Wait 15 minutes and sign in again.', 'رموز خاطئة كثيرة. انتظر 15 دقيقة ثم سجّل الدخول مرة أخرى.');
+    case 'sign_in_again': return t('This took too long, or something changed. Start again with your password.', 'انتهى الوقت أو تغيّر شيء. ابدأ من جديد بكلمة المرور.');
     case 'too_many_requests': return t('Too fast. Wait a minute and try again.', 'طلبات كثيرة. انتظر دقيقة ثم حاول مرة أخرى.');
     case 'password_too_easy': return t('This password is easy to guess. Choose another one.', 'كلمة المرور سهلة التخمين. اختر غيرها.');
     case 'link_expired': return t('This link was already used or is too old. Ask for a new one.', 'تم استخدام هذا الرابط أو انتهت مدته. اطلب رابطًا جديدًا.');

@@ -4,9 +4,9 @@ import { Image } from 'expo-image';
 import * as Network from 'expo-network';
 import { useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { api, ApiError, forgetTokens, OfflineError } from './api';
+import { api, ApiError, endSession, forgetTokens, OfflineError } from './api';
 import { reportError } from './crashes';
-import { session, useSignedIn } from './session';
+import { leftSession, session, useSignedIn } from './session';
 import { useT } from './settings';
 import type { Me, MyUnit, Unit } from './types';
 
@@ -114,6 +114,19 @@ export function useAction() {
 export async function signOut() {
   const { forgetPush } = await import('./push');
   await forgetPush();
-  await api.post('/v1/auth/sign-out').catch(() => {}); // offline: the phone forgets it anyway
+  await api.post('/v1/auth/sign-out').catch(() => { // offline: this phone forgets it now, and tells the server later
+    const token = session.token();
+    if (token) leftSession.save(token);
+  });
   session.end();
+}
+
+let leaving = false;
+/** Finishes a sign-out that couldn't reach the server. */
+export async function finishSignOut() {
+  const token = leftSession.token();
+  if (!token || leaving) return;
+  leaving = true;
+  if (await endSession(token, leftSession.save)) leftSession.forget();
+  leaving = false;
 }

@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { randomInt, timingSafeEqual } from "node:crypto";
 import { key, setting } from "./config";
 import { hmac } from "./crypto";
 import { asSignIn } from "./db";
@@ -73,13 +73,31 @@ export async function requireCode(input: CodeFor, code: string): Promise<void> {
   if (!row.ok) throw wrongCode();
 }
 
-/** Finds or creates the account and saves its password. The slow `seal` runs only after a right code. */
-export async function registerWithCode(mobile: string, code: string, language: "en" | "ar", seal: () => Promise<Buffer>): Promise<number> {
+const PROOF_SECONDS = 15 * 60;
+const proofOf = (userId: number, oldMobile: string, newMobile: string, at: number) =>
+  hmac(key("CODE_KEY"), ["new_number_proof", userId, oldMobile, newMobile, at].join("|")).toString("base64url");
+
+/** Says that this person entered the code sent to their new number. Only for that person, from that number to that number. */
+export function proveNewNumber(userId: number, oldMobile: string, newMobile: string): string {
+  const at = Math.floor(Date.now() / 1000);
+  return `${at}.${proofOf(userId, oldMobile, newMobile, at)}`;
+}
+
+/** When the new number was confirmed, in Unix seconds. */
+export function requireProof(proof: string, userId: number, oldMobile: string, newMobile: string): number {
+  const at = Number(proof.split(".")[0]);
+  const right = timingSafeEqual(Buffer.from(proof), Buffer.from(`${at}.${proofOf(userId, oldMobile, newMobile, at)}`));
+  if (!right || at < Date.now() / 1000 - PROOF_SECONDS) throw new ApiError(422, "confirm_new_number", ["proof"]);
+  return at;
+}
+
+/** Creates the account and saves its password. Only with `reset` may it replace the password of an account that exists. The slow `seal` runs only after a right code. */
+export async function registerWithCode(mobile: string, code: string, language: "en" | "ar", reset: boolean, seal: () => Promise<Buffer>): Promise<number> {
   const input: CodeFor = { mobile, purpose: "sign_in" };
   await requireCode(input, code);
   const sealed = await seal();
   const [row] = await asSignIn((db) =>
-    db<{ id: number | null }>("SELECT register_with_code($1, $2, $3, $4) AS id", [mobile, hashOf(input, code), language, sealed]));
+    db<{ id: number | null }>("SELECT register_with_code($1, $2, $3, $4, $5) AS id", [mobile, hashOf(input, code), language, sealed, reset]));
   if (!row.id) throw wrongCode();
   return row.id;
 }

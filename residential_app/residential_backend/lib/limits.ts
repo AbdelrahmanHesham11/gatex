@@ -2,9 +2,12 @@ import type { NextRequest } from "next/server";
 import { binding } from "./config";
 import { ApiError } from "./errors";
 
-/** Requests per minute. The numbers for Cloudflare are in wrangler.jsonc: keep both the same. */
-//comment: 30 sign-in or refresh calls a minute per IP, one busy compound Wi-Fi can block real residents ~AbdoHe
-const perMinute = { LIMIT_PUBLIC: 30, LIMIT_IP: 1200, LIMIT_USER: 120, LIMIT_STAFF: 300 };
+/**
+ * Requests per minute. The numbers for Cloudflare are in wrangler.jsonc: keep both the same.
+ * PUBLIC and IP count a whole network, and a compound's Wi-Fi is one network. They only stop floods.
+ * Guessing is stopped per person: wrong passwords and codes are counted in the database.
+ */
+const perMinute = { LIMIT_PUBLIC: 300, LIMIT_IP: 3000, LIMIT_USER: 120, LIMIT_STAFF: 300 };
 const seen = new Map<string, number>();
 let minute = 0;
 

@@ -66,7 +66,7 @@ export interface Job extends JobRow {
 }
 export interface Person {
   id: number; kind: 'office' | 'technician'; status: 'invited' | 'active' | 'stopped'; full_name: string; job_title: string | null; email: string | null; mobile: string | null;
-  role_id: number | null; role_en: string | null; role_ar: string | null; last_sign_in_at: string | null; skills: Skill[]; can: Can | null;
+  role_id: number | null; role_en: string | null; role_ar: string | null; last_sign_in_at: string | null; second_step: boolean; skills: Skill[]; can: Can | null;
 }
 export interface RoleInfo { id: number; name_en: string; name_ar: string; can: Can | null }
 export interface Overview {

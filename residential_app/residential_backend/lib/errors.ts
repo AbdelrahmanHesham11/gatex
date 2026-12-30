@@ -15,9 +15,10 @@ const statusOf: Record<string, number> = {
 
 /** Turns a database error into a safe answer. Undefined = unexpected, so the caller only hears "server_error". */
 export function fromDatabase(error: unknown): ApiError | undefined {
-  const { code, message = "" } = error as { code?: string; message?: string };
+  const { code, message = "", constraint } = error as { code?: string; message?: string; constraint?: string };
   if (code === "P0001" && /^[a-z_]{3,40}$/.test(message)) return new ApiError(statusOf[message] ?? 409, message);
   if (code === "P0002") return notFound();
+  if (constraint === "bookings_once_uq") return new ApiError(409, "home_has_booking"); // a driver doesn't see the family's bookings
   if (code === "23505") return new ApiError(409, "already_exists");
   if (code === "23514" || code === "23502" || code === "23503" || code?.startsWith("22")) return new ApiError(422, "not_valid");
   if (code === "42501") return new ApiError(403, "not_allowed");

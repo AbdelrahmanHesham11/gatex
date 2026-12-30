@@ -8,10 +8,10 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
      AND NOT EXISTS (SELECT 1 FROM unit_members x WHERE x.unit_id = m.unit_id AND x.user_id = u.id AND x.status IN ('active','waiting'));
 $$;
 
--- Finds or creates the account and saves its password. For a new account and for a forgotten password.
+-- Creates the account and saves its password. An account that has a password keeps it, unless p_reset says that the person asked for a new one.
 -- Only within a minute after verify_otp accepted this same code, and once: preparing a password is slow, so the API checks the code first.
 -- Every phone and browser that was signed in has to sign in again. Empty = no such code.
-CREATE FUNCTION register_with_code(p_mobile text, p_hash bytea, p_language app_language, p_password bytea) RETURNS bigint
+CREATE FUNCTION register_with_code(p_mobile text, p_hash bytea, p_language app_language, p_password bytea, p_reset boolean) RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_user bigint;
 BEGIN
@@ -19,8 +19,11 @@ BEGIN
   UPDATE otp_codes SET expires_at = now()
    WHERE destination = p_mobile AND purpose = 'sign_in' AND code_hash = p_hash AND used_at > now() - interval '1 minute' AND expires_at > now();
   IF NOT FOUND THEN RETURN NULL; END IF;
+  -- After the code, so nobody can find out which numbers have an account
+  IF p_reset IS NOT TRUE AND EXISTS (SELECT 1 FROM users WHERE mobile = p_mobile AND password_hash IS NOT NULL) THEN
+    RAISE EXCEPTION 'account_exists' USING ERRCODE = 'P0001';
+  END IF;
   INSERT INTO users (mobile, language) VALUES (p_mobile, p_language) ON CONFLICT (mobile) DO NOTHING;
-  --comment: Signing up with a number that already has an account just resets its password so whoever gets the code owns the account ~AbdoHe
   UPDATE users SET password_hash = p_password, mobile_proven = true, last_sign_in_at = now() WHERE mobile = p_mobile RETURNING id INTO v_user;
   DELETE FROM app_devices  WHERE user_id = v_user;
   DELETE FROM web_sessions WHERE user_id = v_user;

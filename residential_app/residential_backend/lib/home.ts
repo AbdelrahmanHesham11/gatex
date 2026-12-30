@@ -23,7 +23,7 @@ export async function homeOf(db: Db, userId: number, unitId: number): Promise<Ho
   return home;
 }
 
-/** Drivers and domestic staff don't see the family's money, visitors at the gate or sale. */
+/** Drivers and domestic staff don't see the family's money, visitors at the gate or sale. Guest passes are closed to them in the database (my_pass_residencies). */
 export function familyOnly(home: Home): Home {
   if (home.relationship === "driver" || home.relationship === "domestic_staff") throw new ApiError(403, "not_allowed");
   return home;

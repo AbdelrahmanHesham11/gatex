@@ -1,5 +1,5 @@
 import { CatchCrashes } from '@/lib/crashes'; // first, so that it also hears about errors while the rest loads
-import { QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { Fraunces_400Regular } from '@expo-google-fonts/fraunces/400Regular';
 import { NotoNaskhArabic_500Medium } from '@expo-google-fonts/noto-naskh-arabic/500Medium';
 import { useFonts } from 'expo-font';
@@ -9,7 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
 import { View } from 'react-native';
-import { activeUnits, queries, refresh, signOut, useMe } from '@/lib/data';
+import { activeUnits, finishSignOut, queries, refresh, signOut, useMe } from '@/lib/data';
 import { openLink } from '@/lib/links';
 import { listenToPush, registerPush } from '@/lib/push';
 import { useReturning, useSignedIn } from '@/lib/session';
@@ -46,6 +46,10 @@ function App() {
   const ready = (fonts || fontError) && (!signedIn || me.data || me.error);
 
   useEffect(() => { if (ready) SplashScreen.hide(); }, [ready]);
+  useEffect(() => {
+    void finishSignOut();
+    return onlineManager.subscribe((online) => { if (online) void finishSignOut(); });
+  }, []);
   useEffect(() => { void SystemUI.setBackgroundColorAsync(c.bg); }, [c.bg]);
   useEffect(() => {
     if (!inside) return;

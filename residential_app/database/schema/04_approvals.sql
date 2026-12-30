@@ -187,18 +187,18 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'only_an_owner_can_answer' USING ERRCODE = 'P0001'; END IF;
   IF num_nonnulls(NEW.recorded_by, NEW.recorded_by_admin) > 0 THEN
     PERFORM require_permission(NEW.recorded_by, NEW.recorded_by_admin, 'access_requests', t.compound_id);
-    INSERT INTO notifications (user_id, compound_id, topic, title, body)      -- so a wrong record is noticed
+    INSERT INTO notifications (user_id, compound_id, topic, title, body, link)      -- so a wrong record is noticed
     SELECT u.id, t.compound_id, 'profile',
            CASE u.language WHEN 'ar' THEN 'سجلت الإدارة موافقتك على نقل الملكية' ELSE 'Management recorded that you accept the transfer' END,
-           CASE u.language WHEN 'ar' THEN 'إلى ' ELSE 'To ' END || t.buyer_name
+           CASE u.language WHEN 'ar' THEN 'إلى ' ELSE 'To ' END || t.buyer_name, '/transfers/' || t.id
       FROM unit_members m JOIN users u ON u.id = m.user_id WHERE m.id = NEW.member_id;
   END IF;
   IF NOT NEW.accepted THEN
     UPDATE ownership_transfers SET status = 'cancelled' WHERE id = t.id;
-    INSERT INTO notifications (user_id, compound_id, topic, title, body)
+    INSERT INTO notifications (user_id, compound_id, topic, title, body, link)
     SELECT id, t.compound_id, 'profile',
            CASE language WHEN 'ar' THEN 'رفض مالك آخر نقل الملكية' ELSE 'Another owner declined the transfer' END,
-           CASE language WHEN 'ar' THEN 'إلى ' ELSE 'To ' END || t.buyer_name
+           CASE language WHEN 'ar' THEN 'إلى ' ELSE 'To ' END || t.buyer_name, '/transfers/' || t.id
       FROM users WHERE id = t.requested_by;
   END IF;
   RETURN NEW;
@@ -211,10 +211,10 @@ BEGIN
   INSERT INTO transfer_answers (transfer_id, member_id, accepted)
   SELECT NEW.id, id, true FROM unit_members
    WHERE residency_id = NEW.residency_id AND user_id = NEW.requested_by AND role = 'owner' AND status = 'active';
-  INSERT INTO notifications (user_id, compound_id, topic, title, body)
+  INSERT INTO notifications (user_id, compound_id, topic, title, body, link)
   SELECT u.id, NEW.compound_id, 'profile',
          CASE u.language WHEN 'ar' THEN 'هل توافق على نقل ملكية هذه الشقة؟' ELSE 'Accept the transfer of this apartment?' END,
-         CASE u.language WHEN 'ar' THEN 'إلى ' ELSE 'To ' END || NEW.buyer_name
+         CASE u.language WHEN 'ar' THEN 'إلى ' ELSE 'To ' END || NEW.buyer_name, '/transfers/' || NEW.id
     FROM unit_members m JOIN users u ON u.id = m.user_id
    WHERE m.residency_id = NEW.residency_id AND m.role = 'owner' AND m.status = 'active' AND m.user_id <> NEW.requested_by;
   RETURN NULL;

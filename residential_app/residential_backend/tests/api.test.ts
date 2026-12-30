@@ -47,11 +47,14 @@ async function codeFor(mobile: string) {
   return sent[mobile];
 }
 const PASSWORD = "Blue-gate 47";
-const register = (body: object, o: Call = {}) => call("POST", "/v1/auth/register", { ...o, body: { password: PASSWORD, client: "app", ...body } });
+const register = (body: object, o: Call = {}) => call("POST", "/v1/auth/register", { ...o, body: { password: PASSWORD, client: "app", reset: true, ...body } });
 const logIn = (mobile: string, password = PASSWORD, o: Call = {}) => call("POST", "/v1/auth/sign-in", { ...o, body: { mobile, password, client: "app" } });
+const joined = new Set<string>();
+/** Another phone of the same person: with the password, because asking for a new one signs the others out. */
 async function signIn(mobile: string) {
   await newCodes();
-  const r = await register({ mobile, code: await codeFor(mobile) });
+  const r = joined.has(mobile) ? await logIn(mobile) : await register({ mobile, code: await codeFor(mobile) });
+  joined.add(mobile);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   return r.json as { access_token: string; refresh_token: string };
 }
@@ -74,14 +77,14 @@ before(async () => {
 after(async () => { whatsapp.close(); await db.end(); });
 
 // ---- every route file
-const PUBLIC = ["GET /v1/health", "POST /v1/dash/auth/sign-in", "POST /v1/dash/auth/password", "POST /v1/dash/auth/forgot", "POST /v1/auth/code", "POST /v1/auth/register", "POST /v1/auth/sign-in", "POST /v1/auth/refresh", "GET /v1/shared-passes/[code]"];
+const PUBLIC = ["GET /v1/health", "POST /v1/dash/auth/sign-in", "POST /v1/dash/auth/code", "POST /v1/dash/auth/password", "POST /v1/dash/auth/forgot", "POST /v1/auth/code", "POST /v1/auth/register", "POST /v1/auth/sign-in", "POST /v1/auth/refresh", "GET /v1/shared-passes/[code]"];
 const routes = (readdirSync("app", { recursive: true }) as string[]).filter((f) => f.endsWith("route.ts") && !f.includes("[[")).flatMap((file) => {
   const text = readFileSync(`app/${file}`, "utf8");
   return [...text.matchAll(/export const (GET|POST|PUT|PATCH|DELETE) = (\w+)\(/g)].map((m) => ({ method: m[1], path: "/" + file.replace(/\/route\.ts$/, ""), kind: m[2], text }));
 });
 const real = (path: string) => path.replace("[id]", "1").replace("[code]", "a".repeat(43));
-const jwt = (o: { sub?: string; aud?: string; iss?: string; typ?: string; exp?: string; key?: Buffer; alg?: string }) =>
-  new SignJWT({ device: 1 }).setProtectedHeader({ alg: o.alg ?? "HS256", typ: o.typ ?? "at+jwt" }).setSubject(o.sub ?? "1")
+const jwt = (o: { sub?: string; device?: number; aud?: string; iss?: string; typ?: string; exp?: string; key?: Buffer; alg?: string }) =>
+  new SignJWT({ device: o.device ?? 1 }).setProtectedHeader({ alg: o.alg ?? "HS256", typ: o.typ ?? "at+jwt" }).setSubject(o.sub ?? "1")
     .setAudience(o.aud ?? "gatex-resident").setIssuer(o.iss ?? "gatex").setIssuedAt().setExpirationTime(o.exp ?? "5m").sign(o.key ?? jwtKey);
 
 /** Another adult in Omar's home, because one person may only make 120 calls a minute. */
@@ -91,7 +94,8 @@ async function relative() {
   const [{ id }] = await sql("INSERT INTO users (mobile) VALUES ($1) RETURNING id::int", [mobile]);
   await sql(`INSERT INTO unit_members (compound_id, unit_id, user_id, residency_id, role, status, full_name, contract_mobile, relationship)
     VALUES (1, 1, $1, 1, 'household', 'active', 'Relative', $2, 'family')`, [id, mobile]);
-  return jwt({ sub: String(id) });
+  const [phone] = await sql("INSERT INTO app_devices (user_id, refresh_hash, expires_at) VALUES ($1, sha256($2::bytea), now() + interval '1 day') RETURNING id::int", [id, mobile]);
+  return jwt({ sub: String(id), device: phone.id });
 }
 
 describe("nobody gets in without signing in", () => {
@@ -108,6 +112,7 @@ describe("nobody gets in without signing in", () => {
   test("every other route refuses no token and every kind of false one", async () => {
     const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
     const good = await jwt({});
+    assert.equal((await call("GET", "/v1/me", { token: good })).status, 200); // so each one below fails for its own reason
     const claims = { sub: "1", device: 1, iss: "gatex", aud: "gatex-resident", exp: 9999999999 };
     const none = `${b64({ alg: "none", typ: "at+jwt" })}.${b64(claims)}.`;
     const fakes: Record<string, Call> = {
@@ -115,6 +120,7 @@ describe("nobody gets in without signing in", () => {
       "alg none": { token: none }, "alg none with a signature": { token: none + "x" }, "another key": { token: await jwt({ key: Buffer.alloc(32, 7) }) },
       expired: { token: await jwt({ exp: "-1s" }) }, "for employees": { token: await jwt({ aud: "gatex-dash" }) }, "other issuer": { token: await jwt({ iss: "x" }) },
       "other type": { token: await jwt({ typ: "JWT" }) }, "HS512": { token: await jwt({ alg: "HS512", key: Buffer.concat([jwtKey, jwtKey]) }) },
+      "someone else's phone": { token: await jwt({ sub: "2" }) }, "a phone that isn't there": { token: await jwt({ device: 999999 }) },
       "changed person": { token: [good.split(".")[0], b64({ ...claims, sub: "2" }), good.split(".")[2]].join(".") },
       "made-up cookie": { cookie: `__Host-gatex=${"a".repeat(43)}`, origin: WEB }, "refresh token as access": { token: (await signIn("+201000000001")).refresh_token },
     };
@@ -183,18 +189,60 @@ describe("signing in", () => {
     assert.equal((await call("GET", "/v1/me", { token: access_token })).json.units[0].number, "A1");
     await sql("UPDATE unit_members SET status = 'removed', removed_at = now() WHERE full_name = 'Mona'");
   });
+  const renew = (refresh_token: string) => call("POST", "/v1/auth/refresh", { body: { refresh_token } });
+  const later = (token: string, minutes: number) => sql("UPDATE app_devices SET last_used_at = last_used_at - make_interval(mins => $2) WHERE refresh_hash = sha256($1::bytea)", [token, minutes]);
+  const use = async (token: string) => (await call("GET", "/v1/me", { token })).status;
+  test("when the answer gets lost, asking again gives the same new token, even days later", async () => {
+    const first = await signIn("+201000000005");
+    assert.equal(await use(first.access_token), 200);
+    const lost = await renew(first.refresh_token);
+    assert.equal(lost.status, 200);
+    assert.equal(await use(first.access_token), 200); // the older access token says nothing about the lost answer
+    for (const minutes of [1, 60, 3 * 1440]) {
+      await later(lost.json.refresh_token, minutes);
+      const again = await renew(first.refresh_token);
+      assert.deepEqual([again.status, again.json.refresh_token], [200, lost.json.refresh_token], `${minutes} minutes`);
+    }
+    const again = await renew(first.refresh_token);
+    assert.equal(await use(again.json.access_token), 200); // now it arrived
+    assert.equal((await renew(first.refresh_token)).status, 401); // so an old request that comes in late is refused...
+    assert.equal(await use(again.json.access_token), 200); // ...without signing the phone out
+    assert.equal((await renew(again.json.refresh_token)).status, 200);
+    const other = await signIn("+201000000005"); // the same moment, twice
+    const both = await Promise.all([renew(other.refresh_token), renew(other.refresh_token)]);
+    assert.deepEqual(both.map((r) => r.status), [200, 200]);
+    assert.equal(both[0].json.refresh_token, both[1].json.refresh_token);
+  });
   test("a stolen refresh token signs the phone out", async () => {
     const first = await signIn("+201000000005");
-    const second = await call("POST", "/v1/auth/refresh", { body: { refresh_token: first.refresh_token } });
-    assert.equal(second.status, 200);
-    assert.equal((await call("GET", "/v1/me", { token: second.json.access_token })).status, 200);
-    assert.equal((await call("POST", "/v1/auth/refresh", { body: { refresh_token: first.refresh_token } })).status, 401); // the copy
-    assert.equal((await call("POST", "/v1/auth/refresh", { body: { refresh_token: second.json.refresh_token } })).status, 401); // and everyone after it
+    const second = await renew(first.refresh_token);
+    assert.equal(await use(second.json.access_token), 200);
+    await later(second.json.refresh_token, 11);
+    assert.equal((await renew(first.refresh_token)).status, 401); // the copy
+    assert.equal((await renew(second.json.refresh_token)).status, 401); // and everyone after it
+    assert.equal(await use(second.json.access_token), 401); // at once
   });
-  test("signing out ends the refresh token", async () => {
-    const s = await signIn("+201000000005");
+  test("a thief who follows the phone closely gets nothing after it", async () => {
+    const phone = await signIn("+201000000005");
+    const mine = await renew(phone.refresh_token), thief = await renew(phone.refresh_token); // before the phone used its answer
+    assert.equal(await use(mine.json.access_token), 200);
+    const next = await renew(mine.json.refresh_token);
+    assert.equal(await use(next.json.access_token), 200);
+    assert.equal((await renew(thief.json.refresh_token)).status, 401); // seconds later
+    await later(next.json.refresh_token, 11);
+    assert.equal((await renew(thief.json.refresh_token)).status, 401);
+    assert.equal((await renew(next.json.refresh_token)).status, 401); // found
+  });
+  test("signing out ends both tokens at once, on that phone only", async () => {
+    const s = await signIn("+201000000005"), other = await signIn("+201000000005");
+    const works = async (token: string) => (await call("GET", "/v1/me", { token })).status;
+    const renewed = await renew(s.refresh_token);
+    assert.deepEqual([await works(s.access_token), await works(renewed.json.access_token)], [200, 200]);
     assert.equal((await call("POST", "/v1/auth/sign-out", { token: s.access_token })).status, 204);
-    assert.equal((await call("POST", "/v1/auth/refresh", { body: { refresh_token: s.refresh_token } })).status, 401);
+    assert.deepEqual([await works(s.access_token), await works(renewed.json.access_token)], [401, 401]); // copies too
+    assert.equal((await call("POST", "/v1/files", { token: s.access_token, raw: new Uint8Array(10) })).status, 401);
+    assert.equal((await renew(renewed.json.refresh_token)).status, 401);
+    assert.equal(await works(other.access_token), 200);
   });
 });
 
@@ -249,6 +297,7 @@ describe("passwords", () => {
     const old = (await logIn(me)).json;
     await newCodes();
     assert.equal((await register({ mobile: me, code: await codeFor(me), password: "Green-gate 52" })).status, 200);
+    assert.equal((await call("GET", "/v1/me", { token: old.access_token })).status, 401); // at once
     assert.equal((await call("POST", "/v1/auth/refresh", { body: { refresh_token: old.refresh_token } })).status, 401);
     assert.equal((await logIn(me)).status, 422);
     assert.equal((await logIn(me, "Green-gate 52")).status, 200);
@@ -310,6 +359,9 @@ const upload = async (token: string, raw: Buffer) => call("POST", "/v1/files", {
 const made: Record<string, number> = {};
 
 describe("normal use", () => {
+  before(async () => { // the tests above asked for new passwords, and that signs phones out
+    [omar, nada, bob, driver, eve] = (await Promise.all([1, 2, 3, 4, 5].map((n) => logIn(`+20100000000${n}`)))).map((r) => r.json.access_token);
+  });
   test("home, apartment and settings", async () => {
     const me = await ok("GET", "/v1/me", omar);
     assert.deepEqual(me.units.map((u: any) => u.number), ["A1"]);
@@ -470,6 +522,34 @@ describe("residents can't reach each other", () => {
     assert.equal((await call("POST", "/v1/units/1/members", { token: driver, body: { full_name: "Friend", mobile: "+201000000097", relationship: "family", can_create_passes: true } })).status, 403);
     assert.equal((await ok("GET", "/v1/units/1/members", driver)).members.find((m: any) => m.id === 1).contract_mobile, null);
   });
+  test("guest passes: a driver sees only his own, and nobody sees any without permission", async () => {
+    const family = await ok("POST", "/v1/passes", omar, { unit_id: 1, guest_name: "Aunt", visit_date: inDays(8) });
+    const setDriver = (relationship: string, can: boolean) => sql("UPDATE unit_members SET relationship = $1, can_create_passes = $2 WHERE id = 4", [relationship, can]);
+    const seen = async (token: string) => (await ok("GET", "/v1/passes?unit_id=1", token)).passes.map((p: any) => p.id);
+    const closed = async (id: number) => {
+      assert.equal((await call("GET", `/v1/passes/${id}`, { token: driver })).status, 404);
+      assert.equal((await call("POST", `/v1/passes/${id}/cancel`, { token: driver })).status, 404);
+    };
+    try {
+      await setDriver("driver", true);
+      const own = await ok("POST", "/v1/passes", driver, { unit_id: 1, guest_name: "Cousin", visit_date: inDays(8) });
+      for (const work of ["driver", "domestic_staff"]) {
+        await setDriver(work, true);
+        assert.deepEqual(await seen(driver), [own.id]);
+        assert.equal((await ok("GET", `/v1/passes/${own.id}`, driver)).share_code, own.share_code);
+        await closed(family.id);
+      }
+      for (const who of ["driver", "domestic_staff", "family"]) {
+        await setDriver(who, false);
+        assert.deepEqual(await seen(driver), [], who);
+        await closed(family.id); await closed(own.id);
+      }
+      await setDriver("family", true);
+      assert.ok((await seen(driver)).includes(family.id)); // the family shares its passes
+      assert.ok((await seen(omar)).includes(own.id));      // and the owner sees the driver's
+      assert.equal((await sql("SELECT status FROM guest_passes WHERE id = $1", [family.id]))[0].status, "active");
+    } finally { await setDriver("driver", true); }
+  });
 });
 
 describe("hostile input", () => {
@@ -519,15 +599,41 @@ describe("hostile input", () => {
 });
 
 describe("limits and answers", () => {
+  // 50 at a time: macOS queues 128 new connections and drops the rest
+  const flood = async <T,>(calls: number, one: () => Promise<T>) => {
+    const answers: T[] = [];
+    while (answers.length < calls) answers.push(...await Promise.all(Array.from({ length: Math.min(50, calls - answers.length) }, one)));
+    return answers;
+  };
   test("too many calls are stopped", async () => {
-    const guesses = await Promise.all(Array.from({ length: 200 }, () => call("GET", `/v1/shared-passes/${"b".repeat(43)}`, { ip: "2001:db8:1:2::1" })));
+    const guesses = await flood(500, () => call("GET", `/v1/shared-passes/${"b".repeat(43)}`, { ip: "2001:db8:1:2::1" }));
     const stopped = guesses.filter((r) => r.status === 429).length;
     assert.ok(stopped >= (env.ON_CLOUDFLARE ? 100 : 140), `stopped ${stopped}`);
     if (!env.ON_CLOUDFLARE) assert.equal((await call("GET", `/v1/shared-passes/${"b".repeat(43)}`, { ip: "2001:db8:1:2:ffff::9" })).status, 429); // same home, other address
   });
+  test("one busy Wi-Fi doesn't stop residents from signing in or staying signed in", async () => {
+    const ip = "10.8.8.8";
+    const phone = (await logIn("+201000000003", PASSWORD, { ip })).json;
+    const renewals = await flood(400, () => call("POST", "/v1/auth/refresh", { ip, body: { refresh_token: phone.refresh_token } }));
+    assert.deepEqual([...new Set(renewals.map((r) => r.status))], [200]);
+    // 60 neighbours with the same password as Bob
+    const neighbours = await sql("INSERT INTO users (mobile, password_hash) SELECT '+2011000000' || g, password_hash FROM users, generate_series(10, 69) g WHERE mobile = '+201000000003' RETURNING mobile");
+    const signedIn = await flood(60, () => logIn(neighbours.pop()!.mobile, PASSWORD, { ip }));
+    assert.deepEqual([...new Set(signedIn.map((r) => r.status))], [200]);
+    assert.equal((await sql("SELECT failed FROM password_failures WHERE scope = $1", [`ip:${ip}`]))[0].failed, 0);
+  });
+  test("a network that tries wrong passwords on many people is stopped, and right ones don't count", async () => {
+    const ip = "10.8.8.9", wrongOnes = async () => (await sql("SELECT failed FROM password_failures WHERE scope = $1", [`ip:${ip}`]))[0].failed;
+    assert.equal((await logIn("+201000000003", "Wrong gate 1", { ip })).status, 422);
+    assert.equal((await logIn("+201000000003", PASSWORD, { ip })).status, 200);
+    assert.equal(await wrongOnes(), 1);
+    await sql("UPDATE password_failures SET failed = 300 WHERE scope = $1", [`ip:${ip}`]);
+    assert.equal((await logIn("+201000000004", PASSWORD, { ip })).json.error.code, "too_many_passwords");
+    assert.equal((await logIn("+201000000004")).status, 200); // from another network
+  });
   test("one person can't flood the API from many places", async () => {
     const token = await relative();
-    const calls = await Promise.all(Array.from({ length: 300 }, () => call("GET", "/v1/me", { token })));
+    const calls = await flood(300, () => call("GET", "/v1/me", { token }));
     assert.ok(calls.filter((r) => r.status === 429).length >= (env.ON_CLOUDFLARE ? 100 : 60));
   });
   test("an app that is too old hears only that, before anything else", async () => {
@@ -559,32 +665,76 @@ describe("limits and answers", () => {
   });
 });
 
-describe("changing the sign-in number and leaving", () => {
-  test("needs a code from the current number, then every phone signs in again", async () => {
+describe("an account that exists", () => {
+  test("signing up never replaces its password, only asking for a new one does", async () => {
     const s = await signIn("+201000000002");
     await newCodes();
-    await ok("POST", "/v1/me/code", s.access_token, { use: "delete_account" }, 200);
-    assert.equal((await call("POST", "/v1/me/sign-in-number", { token: s.access_token, body: { method: "old_code", new_mobile: "+201000000022", code: sent["+201000000002"] } })).status, 422); // a code for something else
-    await newCodes(); // the new number already belongs to somebody
-    const change = (new_mobile: string, code = sent["+201000000002"]) => call("POST", "/v1/me/sign-in-number", { token: s.access_token, body: { method: "old_code", new_mobile, code } });
-    await ok("POST", "/v1/me/code", s.access_token, { use: "old_sign_in_number" }, 200);
-    const taken = await change("+201000000003");
-    assert.deepEqual([taken.status, taken.json.error.code], [409, "number_has_account"]);
-    assert.equal((await ok("GET", "/v1/me", s.access_token)).mobile, "+201000000002");
+    const again = await register({ mobile: "+201000000002", code: await codeFor("+201000000002"), password: "another-Gate-552", reset: false });
+    assert.deepEqual([again.status, again.json.error.code, again.json.access_token], [409, "account_exists", undefined]);
+    assert.equal((await logIn("+201000000002")).status, 200); // the same password
+    assert.equal((await logIn("+201000000002", "another-Gate-552")).status, 422);
+    const kept = await call("POST", "/v1/auth/refresh", { body: { refresh_token: s.refresh_token } });
+    assert.equal(kept.status, 200); // and still signed in
+    assert.equal((await register({ mobile: "+201000000002", code: "000000", reset: undefined })).status, 422); // the app has to say which it is
+  });
+  test("a wrong code doesn't tell whether the number has an account", async () => {
     await newCodes();
-    await ok("POST", "/v1/me/code", s.access_token, { use: "old_sign_in_number" }, 200);
-    assert.equal((await change("+201000000022", wrong(sent["+201000000002"]))).status, 422);
-    // Somebody else was invited with that number. Typing it must not open their home.
+    const known = await register({ mobile: "+201000000002", code: wrong(await codeFor("+201000000002")), reset: false });
+    const unknown = await register({ mobile: "+201000000088", code: wrong(await codeFor("+201000000088")), reset: false });
+    assert.deepEqual([known.status, known.json.error], [unknown.status, unknown.json.error]);
+  });
+  test("a new number can sign up", async () => {
+    await newCodes();
+    assert.equal((await register({ mobile: "+201000000089", code: await codeFor("+201000000089"), reset: false })).status, 200);
+  });
+});
+
+describe("changing the sign-in number and leaving", () => {
+  test("needs a code from the new number and the current one, then every phone signs in again", async () => {
+    const s = await signIn("+201000000002");
+    const post = (body: object, token = s.access_token) => call("POST", "/v1/me/sign-in-number", { token, body });
+    const confirm = async (new_mobile: string, token = s.access_token) => {
+      await ok("POST", "/v1/me/code", token, { use: "new_sign_in_number", mobile: new_mobile }, 200);
+      return post({ method: "new_code", new_mobile, code: sent[new_mobile] }, token);
+    };
+    const old = async () => { await newCodes(); await ok("POST", "/v1/me/code", s.access_token, { use: "old_sign_in_number" }, 200); return sent["+201000000002"]; };
+    const same = async () => assert.equal((await ok("GET", "/v1/me", s.access_token)).mobile, "+201000000002");
+
+    // The current number alone is not enough: a typing mistake would give the account to a stranger
+    let code = await old();
+    assert.equal((await post({ method: "old_code", new_mobile: "+201000000022", code })).status, 422);
+    assert.equal((await post({ method: "old_code", new_mobile: "+201000000022", proof: `${Math.floor(Date.now() / 1000)}.${"x".repeat(43)}`, code })).json.error.code, "confirm_new_number");
+    await ok("POST", "/v1/me/code", s.access_token, { use: "new_sign_in_number", mobile: "+201000000022" }, 200);
+    assert.equal((await post({ method: "new_code", new_mobile: "+201000000022", code: wrong(sent["+201000000022"]) })).json.error.code, "wrong_code");
+    await same();
+
+    await newCodes(); // the new number already belongs to somebody
+    const taken = await confirm("+201000000003");
+    assert.deepEqual([taken.status, taken.json.error.code], [409, "number_has_account"]);
+
+    await newCodes();
+    const { proof } = (await confirm("+201000000022")).json;
+    const [at, seal] = proof.split(".");
+    const theirs = (await confirm("+201000000023", bob)).json.proof;
+    code = await old();
+    for (const bad of [{ proof, new_mobile: "+201000000024" }, { proof: `${Number(at) + 1}.${seal}`, new_mobile: "+201000000022" }, { proof: theirs, new_mobile: "+201000000023" }])
+      assert.equal((await post({ method: "old_code", ...bad, code })).json.error.code, "confirm_new_number"); // another number, a later time, another person
+    const change = (code: string) => post({ method: "old_code", new_mobile: "+201000000022", proof, code });
+    assert.equal((await change(wrong(code))).json.error.code, "wrong_code");
+    await newCodes();
+    await ok("POST", "/v1/me/code", s.access_token, { use: "delete_account" }, 200);
+    assert.equal((await change(sent["+201000000002"])).json.error.code, "wrong_code"); // a code for something else
+    await same();
+
+    // Somebody was invited with that number, and a code has now reached it
     await sql("INSERT INTO unit_members (compound_id, unit_id, residency_id, role, relationship, status, full_name, contract_mobile, added_by_user_id, approved_at) SELECT compound_id, unit_id, residency_id, 'household', 'family', 'active', 'Invited', '+201000000022', user_id, now() FROM unit_members WHERE user_id = 1 AND status = 'active' LIMIT 1");
-    assert.equal((await change("+201000000022")).status, 204);
+    assert.equal((await change(await old())).status, 204);
     assert.equal((await call("POST", "/v1/auth/refresh", { body: { refresh_token: s.refresh_token } })).status, 401);
     assert.equal((await logIn("+201000000002")).status, 422); // the old number no longer opens the account
     const back = await logIn("+201000000022"); // the new one does, with the same password
     const home = await ok("GET", "/v1/me", back.json.access_token);
     assert.equal(home.id, 2);
-    assert.ok(!home.units.some((u: any) => u.full_name === "Invited"));
-    const proven = await signIn("+201000000022"); // a code reached the number, so now it is theirs
-    assert.ok((await ok("GET", "/v1/me", proven.access_token)).units.some((u: any) => u.full_name === "Invited"));
+    assert.ok(home.units.some((u: any) => u.full_name === "Invited"));
   });
   test("an ID check only starts a request", async () => {
     await newCodes();
@@ -602,6 +752,6 @@ describe("changing the sign-in number and leaving", () => {
     await ok("POST", "/v1/me/code", eve, { use: "delete_account" }, 200);
     await ok("DELETE", "/v1/me", eve, { code: sent["+201000000005"] }, 204);
     assert.equal((await call("GET", "/v1/me", { token: eve })).status, 401); // the token itself is still in date
-    assert.equal((await ok("GET", "/v1/compounds", eve)).compounds.length, 0);
+    assert.equal((await call("GET", "/v1/compounds", { token: eve })).status, 401);
   });
 });

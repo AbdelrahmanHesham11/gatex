@@ -1,7 +1,7 @@
 import { jwtVerify, SignJWT } from "jose";
 import type { NextRequest } from "next/server";
 import { key, webOrigins } from "./config";
-import { newToken, sha256 } from "./crypto";
+import { hmac, newToken, sha256 } from "./crypto";
 import { asSignIn, type Db } from "./db";
 import { ApiError } from "./errors";
 
@@ -25,9 +25,12 @@ export const clearCookie = () => cookie("", 0);
 
 const unauthorized = () => new ApiError(401, "sign_in_required");
 
-async function accessToken(userId: number, deviceId: number) {
+/** Which refresh token an access token came with. */
+const pairOf = (refresh: string) => sha256(refresh).toString("hex").slice(0, 16);
+
+async function accessToken(userId: number, deviceId: number, refresh: string) {
   return {
-    access_token: await new SignJWT({ device: deviceId })
+    access_token: await new SignJWT({ device: deviceId, pair: pairOf(refresh) })
       .setProtectedHeader({ alg: "HS256", typ: "at+jwt" })
       .setIssuer(ISSUER).setAudience(AUDIENCE).setSubject(String(userId))
       .setIssuedAt().setExpirationTime(`${ACCESS_MINUTES}m`)
@@ -42,7 +45,7 @@ async function startAppSession(db: Db, userId: number) {
     "INSERT INTO app_devices (user_id, refresh_hash, expires_at) VALUES ($1, $2, now() + interval '60 days') RETURNING id",
     [userId, sha256(refresh)],
   );
-  return { ...(await accessToken(userId, device.id)), refresh_token: refresh };
+  return { ...(await accessToken(userId, device.id, refresh)), refresh_token: refresh };
 }
 
 /** The website gets a cookie its own scripts can't read. Only the apps get tokens. */
@@ -61,21 +64,47 @@ async function startWebSession(db: Db, userId: number): Promise<string> {
   return cookie(token, 30 * 86_400);
 }
 
-/** Each refresh token works once. Seeing an old one again means somebody copied it, so that phone is signed out. */
+/** How many renewals back an old token is still recognised. A phone in use renews about every 15 minutes, so this is 5 days without a break. */
+const CHAIN = 500;
+
+/** An old request can arrive late on a bad connection. For this long it is only refused. */
+const LATE_MINUTES = 10;
+
+/**
+ * Each refresh token is replaced when it is used. The next one is worked out from it, so asking again gives the same
+ * answer, never a second valid token. A phone may ask again until it has used the new access token: before that the
+ * answer may have got lost, however long ago. After that, an old token means somebody copied it, so that phone is signed out.
+ */
 export async function refresh(token: string) {
-  const next = newToken();
+  const after = (t: string) => hmac(key("JWT_KEY"), `next_refresh_token|${t}`).toString("base64url");
+  const next = after(token);
   const device = await asSignIn(async (db) => {
     const [row] = await db<{ id: number; user_id: number }>(
-      `UPDATE app_devices SET previous_hash = refresh_hash, refresh_hash = $2, last_used_at = now(), expires_at = now() + interval '60 days'
+      `UPDATE app_devices SET previous_hash = refresh_hash, refresh_hash = $2, received = false, last_used_at = now(), expires_at = now() + interval '60 days'
         WHERE refresh_hash = $1 AND user_id IS NOT NULL AND expires_at > now() RETURNING id, user_id`,
       [sha256(token), sha256(next)],
     );
-    //comment: If the reply is lost on bad signal, the retry with the old token signs the phone out. Allow the old token for a short time ~AbdoHe
-    if (!row) await db("DELETE FROM app_devices WHERE previous_hash = $1 AND user_id IS NOT NULL", [sha256(token)]);
-    return row;
+    if (row) return row;
+    const [old] = await db<{ id: number; user_id: number; lost: boolean; late: boolean }>(
+      `SELECT id, user_id, NOT received AND refresh_hash = $2 AND expires_at > now() AS lost, last_used_at > now() - interval '${LATE_MINUTES} minutes' AS late
+         FROM app_devices WHERE previous_hash = $1 AND user_id IS NOT NULL FOR UPDATE`,
+      [sha256(token), sha256(next)],
+    );
+    if (old?.lost) {
+      await db("UPDATE app_devices SET last_used_at = now() WHERE id = $1", [old.id]); // LATE_MINUTES count from here
+      return old;
+    }
+    if (old && !old.late) await db("DELETE FROM app_devices WHERE id = $1", [old.id]);
+    if (!old) {
+      // Older still? Each token leads to the next one, so walk on until the one that phone has now
+      const later: Buffer[] = [];
+      for (let t = after(next); later.length < CHAIN; t = after(t)) later.push(sha256(t));
+      await db(`DELETE FROM app_devices WHERE refresh_hash = ANY($1) AND last_used_at <= now() - interval '${LATE_MINUTES} minutes'`, [later]);
+    }
+    return undefined;
   });
   if (!device) throw unauthorized();
-  return { ...(await accessToken(device.user_id, device.id)), refresh_token: next };
+  return { ...(await accessToken(device.user_id, device.id, next)), refresh_token: next };
 }
 
 /** Browsers send Origin with every request that changes something. Apps send none. */
@@ -91,11 +120,22 @@ export async function whoIs(request: NextRequest, origin: string | undefined): P
   if (header !== null) {
     const token = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(header)?.[1];
     if (!token) throw unauthorized();
-    //comment: A stolen access token keeps working for up to 15 minutes after sign-out ~AbdoHe
     const { payload } = await jwtVerify(token, key("JWT_KEY"), {
       algorithms: ["HS256"], issuer: ISSUER, audience: AUDIENCE, typ: "at+jwt", requiredClaims: ["exp", "sub", "device"],
     }).catch(() => { throw unauthorized(); });
-    return { id: Number(payload.sub), deviceId: Number(payload.device) };
+    const id = Number(payload.sub), deviceId = Number(payload.device);
+    // The signature alone would let a copied token work until it ends. Signing out deletes this row, and so does everything else that ends a session.
+    const device = await asSignIn(async (db) => {
+      const [row] = await db<{ received: boolean; pair: string }>(
+        "SELECT received, left(encode(refresh_hash, 'hex'), 16) AS pair FROM app_devices WHERE id = $1 AND user_id = $2 AND expires_at > now()", [deviceId, id]);
+      // The first call with a new access token shows that its refresh token arrived too
+      if (row && !row.received && row.pair === payload.pair) {
+        await db("UPDATE app_devices SET received = true WHERE id = $1 AND NOT received AND left(encode(refresh_hash, 'hex'), 16) = $2", [deviceId, row.pair]);
+      }
+      return row;
+    });
+    if (!device) throw unauthorized();
+    return { id, deviceId };
   }
   const token = request.cookies.get(COOKIE)?.value;
   if (!token) throw unauthorized();

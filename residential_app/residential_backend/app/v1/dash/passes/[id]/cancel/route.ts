@@ -6,7 +6,7 @@ import { dash, log } from "@/lib/staff";
 
 /** The code stops working at once and the resident is told why. The apartment gets this pass back for that day. */
 export const POST = dash("guest_passes", 2, { ...byId, body: object({ reason, note }) }, async ({ db, staff, params, body }) => {
-  const known = await db("SELECT 1 FROM decision_reasons WHERE code = $1 AND flow = 'pass' AND code NOT IN ('pass.moved_out', 'pass.member_removed')", [body.reason]);
+  const known = await db("SELECT 1 FROM decision_reasons WHERE code = $1 AND flow = 'pass' AND code NOT IN ('pass.moved_out', 'pass.member_removed', 'pass.not_allowed')", [body.reason]);
   if (!known.length) throw new ApiError(409, "reason_needed");
   const [pass] = await db<{ pass_no: number; guest_name: string; unit: string; open: boolean }>(
     `SELECT p.pass_no, p.guest_name, u.number AS unit, p.status = 'active' AND p.visit_date >= (now() AT TIME ZONE c.timezone)::date AS open

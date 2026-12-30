@@ -4,7 +4,7 @@ import { refresh, useGet, useHome } from '@/lib/data';
 import { useFormat } from '@/lib/format';
 import { useT } from '@/lib/settings';
 import type { Question } from '@/lib/types';
-import { Group, Row, Touch } from '@/ui/basics';
+import { Empty, Group, Row, Touch } from '@/ui/basics';
 import { Icon } from '@/ui/icon';
 import { Load, Screen } from '@/ui/screen';
 import { Text } from '@/ui/text';
@@ -15,6 +15,7 @@ export default function Help() {
   const { id, home } = useHome();
   const { compound, hours } = useOffice();
   const help = useGet<{ questions: Question[] }>(`/v1/help?unit_id=${id}`);
+  const contacts = !!(compound?.security_phone || compound?.office_phone || compound?.email);
   return (
     <Screen onRefresh={() => refresh('/v1/help', '/v1/units')} gap={22}>
       <Group title={t.contactOf(home?.compound ?? '')}>
@@ -22,7 +23,9 @@ export default function Help() {
         {compound?.office_phone && <Row testID="call-office" icon="phone" title={t.callTheOffice} sub={hours} onPress={() => call(compound.office_phone!)} />}
         {compound?.email && <Row icon="email" title={t.emailOffice} sub={compound.email} onPress={() => void Linking.openURL(`mailto:${compound.email}`).catch(() => {})} />}
       </Group>
-      <Load of={help}>{({ questions }) => <Group title={t.questions}>{questions.map((q) => <Answer key={q.id} q={q} />)}</Group>}</Load>
+      <Load of={help}>{({ questions }) => (questions.length || contacts || !compound
+        ? <Group title={t.questions}>{questions.map((q) => <Answer key={q.id} q={q} />)}</Group>
+        : <Empty icon="help" title={t.noHelp} body={t.noHelpBody} />)}</Load>
     </Screen>
   );
 }

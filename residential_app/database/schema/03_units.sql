@@ -244,6 +244,7 @@ BEGIN
   UPDATE profile_changes SET status = 'cancelled' WHERE user_id = p_user AND status = 'waiting';
   UPDATE posts           SET status = 'hidden'    WHERE author_user_id = p_user AND status IN ('waiting','published');
   DELETE FROM login_changes WHERE user_id = p_user;
+  DELETE FROM saved_answers WHERE who = 'user' AND person = p_user;
   DELETE FROM notifications WHERE user_id = p_user;
   DELETE FROM web_sessions  WHERE user_id = p_user;
   DELETE FROM app_devices   WHERE user_id = p_user;

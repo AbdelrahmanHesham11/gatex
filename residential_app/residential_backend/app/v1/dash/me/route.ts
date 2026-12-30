@@ -26,7 +26,7 @@ export const GET = dash(null, 0, {}, async ({ db, staff }) => {
     areas: await db("SELECT id, name FROM areas ORDER BY sort_order, name"),
     unit_types: await db("SELECT id, name FROM unit_types ORDER BY name"),
     gates: await db("SELECT id, name FROM gates WHERE removed_at IS NULL ORDER BY name"),
-    reasons: await db("SELECT code, flow, label_en, label_ar FROM decision_reasons WHERE code NOT IN ('booking.moved_out', 'pass.moved_out', 'pass.member_removed') ORDER BY code"),
+    reasons: await db("SELECT code, flow, label_en, label_ar FROM decision_reasons WHERE code NOT IN ('booking.moved_out', 'pass.moved_out', 'pass.member_removed', 'pass.not_allowed') ORDER BY code"),
   };
 });
 
