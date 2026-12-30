@@ -42,6 +42,7 @@ const terminal: Sender = async (_mobile, code) => console.info(`\n  Sign-in code
 function sender(channel: Channel): Sender | undefined {
   if (process.env.NODE_ENV === "development" && !process.env.WHATSAPP_TOKEN) return terminal;
   if (channel === "whatsapp") return whatsapp;
+  //comment: The SMS backup does nothing, if WhatsApp is down nobody can sign up or reset a password ~AbdoHe
   return undefined; // SMS: add the company's sender here once it is chosen. Only for +20 numbers.
 }
 

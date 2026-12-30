@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { api } from './api';
+import { reportError } from './crashes';
 
 // Expo Go on Android can't receive pushes, and loading the library there fails.
 const possible = !(Platform.OS === 'android' && isRunningInExpoGo());
@@ -37,7 +38,7 @@ export function listenToPush(open: (link: string) => void, arrived: () => void) 
   void library().then((n) => {
     if (stopped) return;
     n.setNotificationHandler({ handleNotification: async () => ({ shouldPlaySound: true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }) });
-    if (Platform.OS === 'android') n.setNotificationChannelAsync('default', { name: 'GateX', importance: n.AndroidImportance.HIGH }).catch(console.warn);
+    if (Platform.OS === 'android') n.setNotificationChannelAsync('default', { name: 'GateX', importance: n.AndroidImportance.HIGH }).catch(reportError);
     const go = (response: { notification: { request: { content: { data?: Record<string, unknown> } } } }) => {
       const link = response.notification.request.content.data?.link;
       n.clearLastNotificationResponse();

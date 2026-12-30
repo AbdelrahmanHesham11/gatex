@@ -70,6 +70,7 @@ export async function refresh(token: string) {
         WHERE refresh_hash = $1 AND user_id IS NOT NULL AND expires_at > now() RETURNING id, user_id`,
       [sha256(token), sha256(next)],
     );
+    //comment: If the reply is lost on bad signal, the retry with the old token signs the phone out. Allow the old token for a short time ~AbdoHe
     if (!row) await db("DELETE FROM app_devices WHERE previous_hash = $1 AND user_id IS NOT NULL", [sha256(token)]);
     return row;
   });
@@ -90,6 +91,7 @@ export async function whoIs(request: NextRequest, origin: string | undefined): P
   if (header !== null) {
     const token = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(header)?.[1];
     if (!token) throw unauthorized();
+    //comment: A stolen access token keeps working for up to 15 minutes after sign-out ~AbdoHe
     const { payload } = await jwtVerify(token, key("JWT_KEY"), {
       algorithms: ["HS256"], issuer: ISSUER, audience: AUDIENCE, typ: "at+jwt", requiredClaims: ["exp", "sub", "device"],
     }).catch(() => { throw unauthorized(); });

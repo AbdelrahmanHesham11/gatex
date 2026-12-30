@@ -10,7 +10,6 @@ export interface Staff { id: number; compound_id: number; sessionHash: Buffer }
 /** The pages of the dashboard, as in dash_page in the database. */
 export type Page = "access_requests" | "profile_changes" | "household" | "units" | "maintenance" | "facilities" | "news" | "settings" | "team" | "fees" | "add_facilities" | "add_employees"
   | "analytics" | "gate_entries" | "guest_passes" | "activity_log";
-export const VIEW = 1, MANAGE = 2;
 
 const secure = process.env.NODE_ENV === "production";
 const COOKIE = secure ? "__Host-gatex-dash" : "gatex-dash";
@@ -64,6 +63,7 @@ async function startStaffSession(db: Db, staffId: number): Promise<Response> {
   return Response.json({ signed_in: true }, { headers: { "Set-Cookie": cookie(token, HOURS * 3600) } });
 }
 
+//comment: Employees who can see ID cards sign in with only a password, add a second step. 50 wrong tries also lock any employee out ~AbdoHe
 export async function staffSignIn(email: string, password: string, network: string): Promise<Response> {
   const [{ ok }] = await asSignIn((db) => db<{ ok: boolean }>("SELECT start_password_check($1, $2) AS ok", [email, network])); // counted before looking
   if (!ok) throw new ApiError(429, "too_many_passwords");

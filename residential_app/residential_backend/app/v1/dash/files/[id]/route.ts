@@ -5,6 +5,7 @@ import { dash } from "@/lib/staff";
 import { storage } from "@/lib/storage";
 
 /** Contracts, ID cards and residents' photos open only for employees who can open the page they belong to. */
+//comment: Opening an ID card or contract isn't logged, we can't tell who looked at it ~AbdoHe
 export const GET = dash(null, 0, byId, async ({ db, staff, params }) => {
   const [file] = await db<{ storage_key: string; content_type: string }>(
     `SELECT f.storage_key, f.content_type FROM files f WHERE f.id = $1 AND (
