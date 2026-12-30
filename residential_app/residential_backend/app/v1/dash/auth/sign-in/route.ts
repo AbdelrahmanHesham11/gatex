@@ -4,8 +4,9 @@ import { checkClient } from "@/lib/auth";
 import { email, object } from "@/lib/fields";
 import { staffSignIn } from "@/lib/staff";
 
-export const POST = publicEndpoint({ body: object({ email, password: z.string().min(1).max(128) }) }, async ({ body, origin, network }) => {
+/** Checks the password. Nobody is signed in until /auth/code. */
+export const POST = publicEndpoint({ body: object({ email, password: z.string().min(1).max(128) }) }, async ({ request, body, origin, network }) => {
   checkClient("web", origin);
-  return staffSignIn(body.email, body.password, network);
+  return staffSignIn(request, body.email, body.password, network);
 });
 export { OPTIONS };

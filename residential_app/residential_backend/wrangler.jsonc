@@ -23,8 +23,8 @@
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "gatex-files" }],
   // Per minute. The same numbers are in lib/limits.ts.
   "ratelimits": [
-    { "name": "LIMIT_PUBLIC", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
-    { "name": "LIMIT_IP", "namespace_id": "1002", "simple": { "limit": 1200, "period": 60 } },
+    { "name": "LIMIT_PUBLIC", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } },
+    { "name": "LIMIT_IP", "namespace_id": "1002", "simple": { "limit": 3000, "period": 60 } },
     { "name": "LIMIT_USER", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } },
     { "name": "LIMIT_STAFF", "namespace_id": "1004", "simple": { "limit": 300, "period": 60 } }
   ]

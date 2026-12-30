@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { endpoint, OPTIONS, signedIn } from "@/lib/api";
 import { requireCode } from "@/lib/codes";
-import { asUser } from "@/lib/db";
 import { code, email, id, line, mobile, object, unitQuery } from "@/lib/fields";
 import { homeOf } from "@/lib/home";
 
@@ -24,9 +23,9 @@ const body = z.discriminatedUnion("field", [
 ]);
 
 /** Asks management to change my own details in this compound. */
-export const POST = signedIn({ body }, async ({ user, body }) => {
+export const POST = signedIn({ body }, async ({ user, body, last }) => {
   if (body.field === "mobile") await requireCode({ mobile: body.value, purpose: "contract_mobile", use: String(user.id) }, body.code);
-  return asUser(user.id, async (db) => {
+  return last(async (db) => {
     const home = await homeOf(db, user.id, body.unit_id);
     const [now] = await db<Record<string, string>>(
       "SELECT full_name AS name, contract_mobile AS mobile, email FROM unit_members WHERE id = $1", [home.member_id]);

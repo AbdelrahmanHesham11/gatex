@@ -33,6 +33,9 @@ function List({ fees, unit }: { fees: Fee[]; unit?: Unit }) {
   const currency = unit?.compound.currency ?? 'EGP';
   const open = fees.filter((x) => Number(x.remaining) > 0).reverse();
   const paid = fees.filter((x) => Number(x.remaining) <= 0);
+  /** A fee can be paid in parts, and each part has its own receipt. */
+  const receipts = (x: Fee) => (x.payments ?? []).map((p) =>
+    f.list(f.money(p.amount, currency), t.paidOn(f.shortDate(p.paid_at)), t.receipt(ltr(`#${p.receipt_no}`)), Number(p.refunded) > 0 && t.returned(f.money(p.refunded, currency))));
   return (
     <>
       {open.map((x) => {
@@ -43,16 +46,14 @@ function List({ fees, unit }: { fees: Fee[]; unit?: Unit }) {
             <Text kind="heading" color={brown.text}>{t.feeOf(f.monthName(x.month))}</Text>
             <Text kind="title" color={brown.text}>{f.money(x.remaining, currency)}</Text>
             {Number(x.paid) > 0 && <Text kind="small" color={brown.text2}>{t.leftToPay(`${f.money(x.remaining, currency)} / ${f.money(x.amount, currency)}`)}</Text>}
+            {receipts(x).map((line) => <Text key={line} kind="small" color={brown.text2}>{line}</Text>)}
           </View>
         );
       })}
       {!open.length && <Card style={{ gap: 4 }}><Text kind="heading">{t.allPaid}</Text><Text kind="sub">{t.allPaidBody}</Text></Card>}
       {!!open.length && <Note tone="grey" icon="clock" title={t.soonTitle}>{[t.soonBody, f.list(unit?.compound.office_address, hours)].filter(Boolean).join('\n')}</Note>}
       <Group title={t.paid}>
-        {paid.map((x) => {
-          const last = x.payments?.at(-1);
-          return <Row key={x.id} title={t.feeOf(f.monthName(x.month))} sub={[f.money(x.amount, currency), last && t.paidOn(f.shortDate(last.paid_at)), last && t.receipt(ltr(`#${last.receipt_no}`))].filter(Boolean).join('\n')} after={<Tag tone="green">{t.paid}</Tag>} />;
-        })}
+        {paid.map((x) => <Row key={x.id} title={t.feeOf(f.monthName(x.month))} sub={[f.money(x.amount, currency), ...receipts(x)].join('\n')} after={<Tag tone="green">{t.paid}</Tag>} />)}
       </Group>
       {!fees.length && <Text kind="sub" color={c.text2}>{unit?.number}</Text>}
     </>

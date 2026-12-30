@@ -5,7 +5,6 @@ import { homeOf } from "@/lib/home";
 import { shareUrl, type Pass } from "@/lib/passes";
 
 export const GET = endpoint({ query: unitPage }, async ({ db, user, query }) => {
-  //comment: Drivers and domestic staff can open the family's working guest QR codes, even without permission to create passes wyt ~AbdoHe
   const home = await homeOf(db, user.id, query.unit_id);
   const passes = await db<Pass>(
     `SELECT id, pass_no, share_code, guest_name, guest_mobile, visit_date, status, entered_at, created_at, created_by = $2 AS made_by_me

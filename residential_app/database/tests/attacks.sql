@@ -21,6 +21,7 @@ select blocked('manager sends a notification directly','select tell(1,1,''news''
 select blocked('manager uses a guest pass at the gate','select scan_guest_pass(''codecodecodecodecode2'',1)');
 select blocked('manager deletes the activity log','delete from activity_log');
 select blocked('manager opens an ID photo from A','select 1 from files where id in(1,2)');
+select blocked('manager reads saved answers','select 1 from saved_answers');
 
 select blocked('manager B: extend a rental of A','select staff_extend_rental(2,1,current_date+10)');
 select blocked('manager B: import as manager A','select 1 from import_units(1,''f'',''[{"row_no":1}]'',false)');
@@ -30,7 +31,11 @@ select blocked('manager B: turn off alerts of somebody else','insert into staff_
 select blocked('manager B: tell employees by hand','select tell_staff(1,''units'',''new_request'',''/x'',''x'',''x'')');
 select blocked('manager B: delete an area of A','delete from areas where id=1');
 select blocked('manager B: change the settings of A','update compounds set office_phone=''1'' where id=1');
+select blocked('manager of B resets the codes of an employee in A','select reset_second_step(2,null,3)');
+select blocked('employee reads an authenticator secret','select totp_secret from staff');
+
 -- AS gatex_dash staff:3
+select blocked('view-only employee resets a manager''s codes','select reset_second_step(3,null,1)');
 select blocked('view only: import apartments','select 1 from import_units(3,''f'',''[{"row_no":1}]'',false)');
 select blocked('view only: extend a rental','select staff_extend_rental(3,1,current_date+10)');
 select blocked('view-only employee approves a sign-in number','select staff_approve_login(3,1)');
@@ -73,6 +78,12 @@ select blocked('slow query to block others (pg_sleep 8)','select pg_sleep(8)');
 
 -- AS gatex_app user:4
 select blocked('driver removes the owner','select my_remove_member(1)');
+select blocked('driver opens the family''s guest pass','select share_code from guest_passes where created_by<>4');
+select blocked('driver cancels the family''s guest pass','update guest_passes set status=''cancelled'',cancelled_at=now() where created_by<>4');
+select blocked('driver sees the family''s booking','select 1 from bookings where user_id<>4');
+select blocked('driver cancels the family''s booking','update bookings set status=''cancelled'' where user_id<>4');
+select blocked('driver reads the monthly fees','select 1 from service_fees');
+select blocked('driver reads saved answers','select 1 from saved_answers');
 
 -- AS gatex_app user:1 expired
 select blocked('expired signature','select 1 from guest_passes');
@@ -121,19 +132,21 @@ select blocked('neighbour: author of a post they can''t see','select 1 where pos
 select blocked('neighbour: make a Digital ID for someone else','insert into digital_ids(member_id,secret) values(4,''x'')');
 select blocked('neighbour: add a document to another''s request','insert into access_request_documents(request_id,file_id,kind) values(1,2,''id_card_front'')');
 select blocked('resident: write request history','insert into access_request_events(request_id,event) values(1,''approved'')');
-select blocked('resident: sign in as anyone','select register_with_code(''+201000000001'',''\x00'',''en'',''\x01'')');
+select blocked('resident: sign in as anyone','select register_with_code(''+201000000001'',''\x00'',''en'',''\x01'',true)');
 select blocked('resident: read a password','select password_hash from users');
 select blocked('resident: change a password past the code','update users set password_hash=''\x01''');
 select blocked('resident: finish a sign-in','select finish_sign_in(1,''\x01'')');
 select blocked('resident: give a code back','select otp_not_sent(1)');
 
 -- AS gatex_app -
+select blocked('nobody: ask for a saved answer','select * from earlier_answer(gen_random_uuid(),''\x00'')');
+select blocked('nobody: keep an answer','select claim_answer(gen_random_uuid(),''\x00'')');
 select blocked('nobody: list compounds','select * from open_compounds()');
 select blocked('nobody: guess a pass','select * from public_pass(''aaaaaaaaaaaaaaaaaaaa'')');
 
 -- AS gatex_auth -
-select blocked('sign-in account: wrong code gives no account','select 1 where register_with_code(''+201000000001'',''\x00'',''en'',''\x01'') is not null');
-select blocked('sign-in account: save a password before the code was checked','with c as materialized (select create_otp(''sms'',''+201000000001'',''sign_in'',''\x07'')) select 1 from c where register_with_code(''+201000000001'',''\x07'',''en'',''\x01'') is not null');
+select blocked('sign-in account: wrong code gives no account','select 1 where register_with_code(''+201000000001'',''\x00'',''en'',''\x01'',true) is not null');
+select blocked('sign-in account: save a password before the code was checked','with c as materialized (select create_otp(''sms'',''+201000000001'',''sign_in'',''\x07'')) select 1 from c where register_with_code(''+201000000001'',''\x07'',''en'',''\x01'',true) is not null');
 select blocked('sign-in account: change a password without a code','update users set password_hash=''\x01'' where id=1');
 select blocked('sign-in account: finish without the right password','select 1 where finish_sign_in(1,''\x01'')');
 select blocked('sign-in account: read passes through the shared page','select * from public_pass(''codecodecodecodecode1'')');

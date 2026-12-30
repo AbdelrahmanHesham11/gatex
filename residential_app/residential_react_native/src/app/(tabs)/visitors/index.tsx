@@ -41,12 +41,12 @@ export default function Visitors() {
       after={<PassTag pass={p} today={f.today} />} onPress={() => router.push(`/passes/${p.id}`)}
     />
   );
+  if (home && !home.can_create_passes) return <Screen tab onRefresh={() => refresh('/v1/me')}><Note tone="grey" icon="lock">{t.passesNotAllowed}</Note></Screen>;
   return (
     <>
       <Screen tab onRefresh={() => refresh('/v1/passes')} onEnd={tab === 'history' ? passes.more : undefined}>
         {home?.can_create_passes && <BarAdd label={t.newPass} onPress={create} />}
         <Segments testID="visitors-tab" value={tab} onChange={setTab} options={[{ id: 'active', label: t.active, count: active.length }, { id: 'history', label: t.history }]} />
-        {home && !home.can_create_passes && <Note tone="grey" icon="lock">{t.passesNotAllowed}</Note>}
         <Load of={{ ...passes, data: passes.items }}>
           {() => (tab === 'active'
             ? <>

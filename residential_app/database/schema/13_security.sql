@@ -126,6 +126,14 @@ BEGIN
 CREATE FUNCTION my_residencies() RETURNS SETOF bigint LANGUAGE sql STABLE AS $$ SELECT residency_id FROM unit_members WHERE user_id = actor('user') AND status = 'active' $$;
 CREATE FUNCTION my_units()       RETURNS SETOF bigint LANGUAGE sql STABLE AS $$ SELECT unit_id      FROM unit_members WHERE user_id = actor('user') AND status = 'active' $$;
 CREATE FUNCTION my_compounds()   RETURNS SETOF bigint LANGUAGE sql STABLE AS $$ SELECT compound_id  FROM unit_members WHERE user_id = actor('user') AND status = 'active' $$;
+-- Homes whose guest passes they may open. A pass holds a working QR code, so nobody sees one without permission to create passes.
+-- Drivers and domestic staff with permission see only the passes they made: they are left out when p_all is true.
+CREATE FUNCTION my_pass_residencies(p_all boolean) RETURNS SETOF bigint LANGUAGE sql STABLE AS $$
+  SELECT residency_id FROM unit_members WHERE user_id = actor('user') AND status = 'active' AND can_create_passes
+     AND NOT (p_all AND relationship IS NOT NULL AND relationship <> 'family') $$;
+-- Homes where they belong to the family. Drivers and domestic staff don't see its money, bookings, visitors at the gate or sale.
+CREATE FUNCTION my_family_residencies() RETURNS SETOF bigint LANGUAGE sql STABLE AS $$
+  SELECT residency_id FROM unit_members WHERE user_id = actor('user') AND status = 'active' AND (relationship IS NULL OR relationship = 'family') $$;
 CREATE FUNCTION my_staff_compound() RETURNS bigint LANGUAGE sql STABLE AS $$
   SELECT s.compound_id FROM staff s JOIN compounds c ON c.id = s.compound_id WHERE s.id = actor('staff') AND s.status = 'active' AND c.status <> 'stopped' $$;
 
@@ -170,11 +178,11 @@ DO $$ DECLARE t text; BEGIN
 
 -- 7a. Signing in: the only account that can read password hashes and tokens. It can't read homes, passes or files.
 GRANT EXECUTE ON FUNCTION create_otp, verify_otp, start_password_check, clear_password_failures TO gatex_auth;
-GRANT SELECT, INSERT, UPDATE (previous_hash, refresh_hash, push_token, last_used_at, expires_at), DELETE ON app_devices TO gatex_auth;
+GRANT SELECT, INSERT, UPDATE (previous_hash, refresh_hash, received, push_token, last_used_at, expires_at), DELETE ON app_devices TO gatex_auth;
 GRANT SELECT, INSERT, DELETE ON web_sessions TO gatex_auth;
 GRANT SELECT, INSERT, UPDATE (used_at) ON staff_links TO gatex_auth;
 GRANT SELECT (id, mobile, language, deleted_at, password_hash), INSERT (mobile, language), UPDATE (last_sign_in_at) ON users TO gatex_auth;
-GRANT SELECT (id, compound_id, kind, status, email, mobile, password_hash, language), UPDATE (password_hash, status, last_sign_in_at) ON staff TO gatex_auth;
+GRANT SELECT (id, compound_id, kind, status, email, mobile, password_hash, totp_secret, totp_last_step, language), UPDATE (password_hash, totp_secret, totp_last_step, status, last_sign_in_at) ON staff TO gatex_auth;
 GRANT SELECT, UPDATE (password_hash, totp_secret, totp_last_step, status, last_sign_in_at) ON admins TO gatex_auth;
 GRANT SELECT (id, status) ON compounds TO gatex_auth;
 GRANT SELECT (id, user_id, contract_mobile, status), UPDATE (user_id) ON unit_members TO gatex_auth;    -- link an invitation on first sign-in
@@ -189,19 +197,22 @@ DO $$ DECLARE t text; BEGIN
 DO $$
 DECLARE p text[];
   res text := 'residency_id = ANY (ARRAY(SELECT my_residencies()))';
+  family text := 'residency_id = ANY (ARRAY(SELECT my_family_residencies()))';
   comp text := 'compound_id = ANY (ARRAY(SELECT my_compounds()))';
   me text := '= (SELECT actor(''user''))';
+  passes text := '(residency_id = ANY (ARRAY(SELECT my_pass_residencies(true))) OR (created_by ' || me || ' AND residency_id = ANY (ARRAY(SELECT my_pass_residencies(false)))))';
+  books text := '(' || family || ' OR (user_id ' || me || ' AND ' || res || '))';
 BEGIN
   FOREACH p SLICE 1 IN ARRAY ARRAY[
-    ['guest_passes', res], ['bookings', res], ['maintenance_requests', res], ['service_fees', res], ['gate_entries', res],
-    ['ownership_transfers', res], ['residencies', 'id = ANY (ARRAY(SELECT my_residencies()))'], ['units', 'id = ANY (ARRAY(SELECT my_units()))'],
+    ['guest_passes', passes], ['bookings', books], ['maintenance_requests', res], ['service_fees', family], ['gate_entries', 'member_id IN (SELECT m.id FROM unit_members m WHERE m.user_id ' || me || ') OR ' || family],
+    ['ownership_transfers', family], ['residencies', 'id = ANY (ARRAY(SELECT my_residencies()))'], ['units', 'id = ANY (ARRAY(SELECT my_units()))'],
     ['unit_members', res || ' OR user_id ' || me], ['pass_day_counts', 'unit_id = ANY (ARRAY(SELECT my_units()))'],
     ['facility_day_counts', 'unit_id = ANY (ARRAY(SELECT my_units()))'],
     ['compounds', 'id = ANY (ARRAY(SELECT my_compounds()))'], ['areas', comp], ['gates', comp], ['help_questions', comp], ['facilities', comp],
     ['unit_types', comp], ['facility_slots', 'EXISTS (SELECT 1 FROM facilities f WHERE f.id = facility_id)'],
     ['posts', '(status = ''published'' AND ' || comp || ') OR author_user_id ' || me], ['post_reads', 'user_id ' || me],
     ['users', 'id ' || me], ['notifications', 'user_id ' || me], ['access_requests', 'user_id ' || me], ['profile_changes', 'user_id ' || me],
-    ['household_requests', 'EXISTS (SELECT 1 FROM unit_members m WHERE m.id = member_id AND m.residency_id = ANY (ARRAY(SELECT my_residencies())))'],
+    ['household_requests', 'EXISTS (SELECT 1 FROM unit_members m WHERE m.id = member_id AND m.residency_id = ANY (ARRAY(SELECT my_family_residencies())))'],
     ['login_changes', 'user_id ' || me], ['digital_ids', 'EXISTS (SELECT 1 FROM unit_members m WHERE m.id = member_id AND m.status = ''active'' AND m.user_id ' || me || ')'],
     ['access_request_documents', 'EXISTS (SELECT 1 FROM access_requests x WHERE x.id = request_id)'], ['access_request_events', 'EXISTS (SELECT 1 FROM access_requests x WHERE x.id = request_id)'],
     ['maintenance_photos', 'EXISTS (SELECT 1 FROM maintenance_requests x WHERE x.id = request_id)'], ['maintenance_events', 'EXISTS (SELECT 1 FROM maintenance_requests x WHERE x.id = request_id)'],
@@ -234,8 +245,8 @@ BEGIN
   END LOOP;
   -- what they may change
   FOREACH p SLICE 1 IN ARRAY ARRAY[
-    ['guest_passes', 'status, cancelled_at', res, 'status = ''cancelled'''],
-    ['bookings', 'facility_id, day, start_time, people, status, cancelled_at', res, 'true'],
+    ['guest_passes', 'status, cancelled_at', passes, 'status = ''cancelled'''],
+    ['bookings', 'facility_id, day, start_time, people, status, cancelled_at', books, 'true'],
     ['maintenance_requests', 'rating', 'user_id ' || me, 'true'],
     ['notifications', 'read_at', 'user_id ' || me, 'true'],
     ['users', 'language, theme, current_unit_id, terms_accepted_at', 'id ' || me, 'current_unit_id IS NULL OR current_unit_id = ANY (ARRAY(SELECT my_units()))'],
@@ -288,7 +299,7 @@ BEGIN
 END $$;
 GRANT INSERT ON access_request_events, maintenance_events, transfer_answers, unit_import_rows, staff_skills TO gatex_dash;
 GRANT DELETE ON help_questions, staff_skills, unit_import_rows TO gatex_dash;
-GRANT SELECT (id, compound_id, kind, status, full_name, job_title, email, mobile, role_id, photo_file_id, language, theme, last_sign_in_at, created_at) ON staff TO gatex_dash;
+GRANT SELECT (id, compound_id, kind, status, full_name, job_title, email, mobile, role_id, photo_file_id, language, theme, last_sign_in_at, totp_last_step, created_at) ON staff TO gatex_dash;
 GRANT UPDATE (full_name, job_title, photo_file_id, language, theme, status) ON staff TO gatex_dash;
 CREATE POLICY dash_compound ON compounds TO gatex_dash USING (id = (SELECT my_staff_compound())) WITH CHECK (id = (SELECT my_staff_compound()));
 GRANT SELECT, UPDATE (office_phone, office_address, security_phone, email, office_hours, fee_due_day) ON compounds TO gatex_dash;
@@ -351,4 +362,4 @@ GRANT SELECT, UPDATE (status) ON guest_passes TO gatex_jobs;
 GRANT EXECUTE ON PROCEDURE run_daily_jobs, run_daily_cleanup TO gatex_jobs;
 GRANT EXECUTE ON FUNCTION run_compound_day, run_hourly_jobs, publish_due_posts, ensure_partitions, rollup_gate_day, snapshot_units, snapshot_compound, create_monthly_fees TO gatex_jobs;
 -- helpers used inside the rules above
-GRANT EXECUTE ON FUNCTION actor, my_residencies, my_units, my_compounds, my_staff_compound TO gatex_auth, gatex_app, gatex_dash, gatex_admin, gatex_jobs;
+GRANT EXECUTE ON FUNCTION actor, my_residencies, my_family_residencies, my_pass_residencies, my_units, my_compounds, my_staff_compound TO gatex_auth, gatex_app, gatex_dash, gatex_admin, gatex_jobs;

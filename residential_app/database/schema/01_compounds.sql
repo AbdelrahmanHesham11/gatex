@@ -100,6 +100,7 @@ INSERT INTO decision_reasons (code, flow, label_en, label_ar) VALUES
   ('pass.security',          'pass',      'Security reason', 'سبب أمني'),
   ('pass.mistake',           'pass',      'Made by mistake', 'تم إنشاؤه بالخطأ'),
   ('pass.member_removed',    'pass',      'The person who made it was removed', 'تمت إزالة الشخص الذي أنشأه'),
+  ('pass.not_allowed',       'pass',      'The person who made it can no longer make passes', 'لم يعد مسموحًا لمن أنشأه بإنشاء تصاريح'),
   ('pass.moved_out',         'pass',      'The residents moved out', 'انتقل السكان من الشقة'),
   ('booking.moved_out',      'booking',   'The residents moved out', 'انتقل السكان من الشقة'),
   ('booking.repairs',        'booking',   'Closed for repairs', 'مغلق للصيانة'),

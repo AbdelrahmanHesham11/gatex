@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { OPTIONS, signedIn } from "@/lib/api";
 import { requireCode } from "@/lib/codes";
-import { asUser } from "@/lib/db";
 import { notFound } from "@/lib/errors";
 import { byId, code, email, id, line, mobile, object } from "@/lib/fields";
 import { headOnly, homeOf } from "@/lib/home";
@@ -16,9 +15,9 @@ const body = z.discriminatedUnion("kind", [
 ]);
 
 /** Asks management to change someone in my household. */
-export const POST = signedIn({ ...byId, body }, async ({ user, params, body }) => {
+export const POST = signedIn({ ...byId, body }, async ({ user, params, body, last }) => {
   if (body.kind === "mobile") await requireCode({ mobile: body.value, purpose: "contract_mobile", use: String(user.id) }, body.code);
-  return asUser(user.id, async (db) => {
+  return last(async (db) => {
     const [member] = await db<Record<string, string> & { unit_id: number }>(
       `SELECT unit_id, full_name AS name, contract_mobile AS mobile, email, relationship::text
          FROM unit_members WHERE id = $1 AND role = 'household' AND status IN ('active', 'waiting')`, [params.id]);

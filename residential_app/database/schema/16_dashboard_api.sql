@@ -91,6 +91,9 @@ BEGIN
      WHERE id = m.id;
     IF r.kind = 'new_member' THEN      -- somebody who already uses the app gets in without signing in again
       PERFORM link_invitations(id) FROM users WHERE mobile = m.contract_mobile AND mobile_proven;
+    ELSIF r.kind = 'pass_access' AND NOT r.new_can_create_passes THEN      -- the passes they made would still open the gate
+      UPDATE guest_passes SET status = 'cancelled', cancelled_at = now(), cancelled_by_staff = p_staff, reason_code = 'pass.not_allowed'
+       WHERE residency_id = m.residency_id AND created_by = m.user_id AND status = 'active';
     END IF;
   ELSE
     PERFORM check_reason(p_reason, 'household');
@@ -122,6 +125,19 @@ BEGIN
     CASE WHEN p_on THEN 'Gave access back' ELSE 'Stopped access' END, s.full_name);
 END $$;
 
+-- For an employee who lost their phone: they set up the authenticator app again at the next sign-in. Never for yourself.
+CREATE FUNCTION reset_second_step(p_staff bigint, p_admin bigint, p_employee bigint) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE s staff;
+BEGIN
+  SELECT * INTO s FROM staff WHERE id = p_employee FOR NO KEY UPDATE;
+  PERFORM require_permission(p_staff, p_admin, 'team', s.compound_id);
+  IF s.id = p_staff THEN RAISE EXCEPTION 'not_yourself' USING ERRCODE = 'P0001'; END IF;
+  PERFORM check_person_not_stronger(p_staff, s.id);
+  UPDATE staff SET totp_secret = NULL, totp_last_step = NULL WHERE id = s.id;
+  DELETE FROM web_sessions WHERE staff_id = s.id;
+  INSERT INTO activity_log (compound_id, staff_id, admin_id, section, action, about) VALUES (s.compound_id, p_staff, p_admin, 'settings_team', 'Reset the sign-in codes', s.full_name);
+END $$;
+
 -- A new invitation link. The old one stops working. Returns where to send it.
 CREATE FUNCTION renew_invitation(p_staff bigint, p_admin bigint, p_employee bigint, p_link_hash bytea) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE s staff;
@@ -136,7 +152,7 @@ END $$;
 
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT oid FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('request_applicant','decide_access','check_reason','decide_profile_change',
-    'decide_household_request','staff_open_slot','set_employee_access','renew_invitation') LOOP
+    'decide_household_request','staff_open_slot','set_employee_access','reset_second_step','renew_invitation') LOOP
     EXECUTE format('ALTER FUNCTION %s SECURITY DEFINER SET search_path = public, pg_temp', f);
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
     IF f::text NOT LIKE 'check_reason%' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO gatex_dash', f); END IF;

@@ -21,6 +21,7 @@ try {
   token = SecureStore.getItem(KEY, options);
   if (!installed.exists) {
     if (token) void SecureStore.deleteItemAsync(KEY, options);
+    void SecureStore.deleteItemAsync('left_token', options);
     token = null;
     installed.create();
   }
@@ -30,6 +31,14 @@ if (token) remember();
 const listeners = new Set<() => void>();
 const endings = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
+
+/** A session that ended here while offline. The server doesn't know yet, and would go on sending this phone private notifications. */
+const LEFT = 'left_token';
+export const leftSession = {
+  token: () => { try { return SecureStore.getItem(LEFT, options); } catch { return null; } },
+  save(token: string) { try { SecureStore.setItem(LEFT, token, options); } catch { /* it ends by itself after 60 days */ } },
+  forget() { void SecureStore.deleteItemAsync(LEFT, options); },
+};
 
 /** The refresh token, in Keychain or Keystore. Having one means signed in. */
 export const session = {

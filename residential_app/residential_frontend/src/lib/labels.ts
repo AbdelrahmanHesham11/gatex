@@ -53,6 +53,7 @@ export const alertName = (a: Alert, t: T) => ({
 } as const)[a];
 /** The log is kept in English. These are its Arabic words; one that isn't here is shown as it is. */
 const ACTIONS: Record<string, string> = {
+  'Opened a contract': 'فتح عقدًا', 'Opened an ID card': 'فتح بطاقة هوية',
   'Approved an apartment request': 'قبل طلب شقة', 'Rejected an apartment request': 'رفض طلب شقة', 'Asked for a document': 'طلب مستندًا', 'Approved a transfer': 'قبل نقل ملكية', 'Rejected a transfer': 'رفض نقل ملكية',
   'Approved a new name': 'قبل اسمًا جديدًا', 'Approved a new mobile': 'قبل رقم تواصل جديدًا', 'Approved a new email': 'قبل بريدًا جديدًا', 'Approved a new photo': 'قبل صورة جديدة',
   'Rejected a new name': 'رفض اسمًا جديدًا', 'Rejected a new mobile': 'رفض رقم تواصل جديدًا', 'Rejected a new email': 'رفض بريدًا جديدًا', 'Rejected a new photo': 'رفض صورة جديدة',
@@ -61,10 +62,10 @@ const ACTIONS: Record<string, string> = {
   'Changed the end of a rental': 'غيّر نهاية إيجار', 'Removed a person': 'أزال شخصًا', 'Changed the monthly fee': 'غيّر الرسوم الشهرية', 'Recorded a payment': 'سجّل دفعة', 'Returned a payment': 'أرجع دفعة',
   'Assigned a technician': 'عيّن فنيًا', 'Started a request': 'بدأ طلب صيانة', 'Closed a request': 'أغلق طلب صيانة', 'Changed a post': 'عدّل منشورًا', 'Published a post': 'نشر منشورًا', 'Scheduled a post': 'جدول منشورًا', 'Saved a draft': 'حفظ مسودة',
   "Published a neighbour's post": 'نشر منشور جار', "Rejected a neighbour's post": 'رفض منشور جار', 'Hid a post': 'أخفى منشورًا', 'Added a facility': 'أضاف مرفقًا', 'Changed a facility': 'عدّل مرفقًا', 'Opened an hour': 'فتح موعدًا', 'Closed an hour': 'أغلق موعدًا',
-  'Added an employee': 'أضاف موظفًا', 'Stopped access': 'أوقف دخول موظف', 'Gave access back': 'أعاد دخول موظف', "Changed a technician's work": 'غيّر تخصص فني',
+  'Reset the sign-in codes': 'أعاد ضبط رموز دخول موظف', 'Added an employee': 'أضاف موظفًا', 'Stopped access': 'أوقف دخول موظف', 'Gave access back': 'أعاد دخول موظف', "Changed a technician's work": 'غيّر تخصص فني',
   'Changed the contact details': 'غيّر بيانات التواصل', 'Changed the office hours': 'غيّر مواعيد المكتب', 'Changed the day fees are due': 'غيّر موعد استحقاق الرسوم', 'Added an area': 'أضاف منطقة', 'Renamed an area': 'غيّر اسم منطقة', 'Removed an area': 'أزال منطقة',
   'Added a gate': 'أضاف بوابة', 'Renamed a gate': 'غيّر اسم بوابة', 'Removed a gate': 'أزال بوابة', 'Added an apartment type': 'أضاف نوع شقق', 'Changed an apartment type': 'عدّل نوع شقق', 'Removed an apartment type': 'أزال نوع شقق',
-  'Added a help question': 'أضاف سؤال مساعدة', 'Changed a help question': 'عدّل سؤال مساعدة', 'Removed a help question': 'أزال سؤال مساعدة', 'Cancelled a guest pass': 'ألغى تصريح زيارة', 'Exported gate entries': 'نزّل سجل البوابات', 'Added a compound': 'أضاف الكمبوند',
+  'Added a help question': 'أضاف سؤال مساعدة', 'Changed a help question': 'عدّل سؤال مساعدة', 'Removed a help question': 'أزال سؤال مساعدة', 'Cancelled a guest pass': 'ألغى تصريح زيارة', 'Exported gate entries': 'نزّل سجل البوابات', 'Exported the activity log': 'نزّل سجل النشاط', 'Added a compound': 'أضاف الكمبوند',
 };
 export function actionName(action: string, t: T): string {
   const page = action.match(/^Changed the permission (\w+)$/)?.[1], role = action.match(/^Changed a role to (.+)$/)?.[1];

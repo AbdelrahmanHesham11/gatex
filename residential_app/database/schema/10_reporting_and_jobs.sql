@@ -177,6 +177,11 @@ CREATE FUNCTION alert_management() RETURNS void LANGUAGE sql AS $$
            'ينتهي إيجار ' || u.number || ' في ' || to_char(d.contract_ends_on, 'FMDD/FMMM/YYYY'), '/units?id=' || u.id, 'rental:' || d.id || ':' || d.contract_ends_on
       FROM residencies d JOIN units u ON u.id = d.unit_id
      WHERE d.kind = 'tenant' AND d.ended_at IS NULL AND d.contract_ends_on BETWEEN current_date AND current_date + 30
+    UNION ALL                                    -- nobody ended it, so the tenant still gets in
+    SELECT d.compound_id, 'units', 'rental_ending', 'The rental of ' || u.number || ' is over, and the tenant still has access',
+           'انتهى إيجار ' || u.number || ' وما زال المستأجر لديه صلاحية الدخول', '/units?id=' || u.id, 'rental_over:' || d.id || ':' || d.contract_ends_on
+      FROM residencies d JOIN units u ON u.id = d.unit_id
+     WHERE d.kind = 'tenant' AND d.ended_at IS NULL AND d.contract_ends_on < current_date
     UNION ALL
     SELECT q.compound_id, 'maintenance', 'no_technician', 'R-' || q.request_no || ' in ' || u.number || ' has no technician yet',
            'الطلب R-' || q.request_no || ' في ' || u.number || ' بدون فني حتى الآن', '/maintenance?id=' || q.id, 'nobody:' || q.id
@@ -198,9 +203,10 @@ $$;
 
 -- Run every hour. Codes are counted in otp_daily_usage, so expired ones can go at once.
 CREATE FUNCTION run_hourly_jobs() RETURNS void LANGUAGE plpgsql AS $$
-DECLARE v_id bigint;
+DECLARE v_id bigint; v_user bigint; v_compound bigint;
 BEGIN
   PERFORM alert_management();
+  DELETE FROM saved_answers WHERE created_at < now() - interval '1 day';
   DELETE FROM otp_codes WHERE expires_at < now();
   DELETE FROM password_failures WHERE first_at < now() - interval '1 day';
   DELETE FROM otp_daily_usage WHERE day < current_date - 30 OR (scope LIKE 'ip:%' AND day < current_date - 1);
@@ -208,7 +214,9 @@ BEGIN
   FOR v_id IN SELECT id FROM login_changes WHERE status = 'open' AND apply_after <= now() LOOP
     BEGIN PERFORM complete_login_change(v_id);
     EXCEPTION WHEN unique_violation OR raise_exception THEN      -- the new number was taken meanwhile
-      UPDATE login_changes SET status = 'stopped', finished_at = now() WHERE id = v_id;
+      UPDATE login_changes SET status = 'stopped', finished_at = now() WHERE id = v_id RETURNING user_id, checked_compound_id INTO v_user, v_compound;
+      PERFORM tell(v_user, v_compound, 'profile', NULL, 'Your sign-in number wasn''t changed', 'لم يتغير رقم دخولك',
+        'The new number can''t be used. Ask again with another one', 'لا يمكن استخدام الرقم الجديد. اطلب التغيير برقم آخر');
     END;
   END LOOP;
   DELETE FROM login_changes WHERE status = 'open' AND apply_after IS NULL AND created_at < now() - interval '30 days';

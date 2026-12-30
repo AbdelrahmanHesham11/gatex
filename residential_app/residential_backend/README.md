@@ -24,6 +24,8 @@ npm test -- cloudflare    # the same inside Cloudflare's own runtime
 npm run typecheck
 ```
 
+`../e2e` tests this API together with the website and the app.
+
 ## How a request is checked
 
 1. A browser may only call from an address in `WEB_ORIGINS`.
@@ -33,6 +35,8 @@ npm run typecheck
 5. The input must fit exactly. Unknown fields are refused.
 6. The work runs in one transaction, signed as that person. The database itself hides everyone else's rows.
 
+Every change may carry an `Idempotency-Key` (a new uuid). The answer is saved in the same transaction and given back when the same request comes again, so a lost answer never pays or books twice. The app and the website do this by themselves.
+
 ## Add an endpoint
 
 Use `endpoint(...)` from `lib/api.ts`: it does all six steps. `signedIn(...)` is for work that isn't one transaction.
@@ -41,8 +45,8 @@ Start with `homeOf(db, user.id, unitId)` when it is about an apartment. Put valu
 
 ## For the app
 
-- New account or forgotten password: `POST /v1/auth/code`, then `POST /v1/auth/register` with the code and the password. After that, `POST /v1/auth/sign-in` with the number and the password. Both with `"client": "app"`. Keep `refresh_token` in Keychain/Keystore, never in AsyncStorage.
-- The access token lasts 15 minutes. On a 401 call `POST /v1/auth/refresh` and save the **new** refresh token. Each works once: using an old one signs the phone out, so never run two refreshes at the same moment.
+- New account or forgotten password: `POST /v1/auth/code`, then `POST /v1/auth/register` with the code, the password and `reset`: `false` for a new account, `true` for a forgotten password. A 409 `account_exists` means: send them to log in. After that, `POST /v1/auth/sign-in` with the number and the password. Both with `"client": "app"`. Keep `refresh_token` in Keychain/Keystore, never in AsyncStorage.
+- The access token lasts 15 minutes, and stops at once when the phone is signed out. On a 401 call `POST /v1/auth/refresh` and save the **new** refresh token. If the answer got lost, send the same token again, also much later: you get the same new one. Once a new access token was used, its old refresh token is refused, and using that after 10 minutes signs the phone out.
 - Send `X-GateX-App: ios/1.4.0` (or `android/…`) with every call. A 426 `update_required` means this version is too old: show the update screen.
 - Errors look like `{"error": {"code": "daily_pass_limit"}, "request_id": "…"}`. Translate the code in the app.
 - Lists are newest first, 30 at a time. Send the last `id` as `before` for more.
@@ -117,7 +121,7 @@ Start with `homeOf(db, user.id, unitId)` when it is about an apartment. Put valu
 
 ### The compound dashboard
 
-For office employees, in a browser only. They sign in with email and password and get a cookie for 12 hours. Every call checks the permission in the last column, and the database shows only their own compound.
+For office employees, in a browser only. They sign in with email and password, then a code from an authenticator app (`/auth/code`), and get a cookie for 12 hours. The first sign-in sets the app up. Every call checks the permission in the last column, and the database shows only their own compound.
 
 | Address | Methods | Permission |
 |---|---|---|
@@ -132,6 +136,7 @@ For office employees, in a browser only. They sign in with email and password an
 | `/v1/dash/apartments/[id]` | GET | `units`, view |
 | `/v1/dash/apartments/[id]` | PATCH | `units`, manage |
 | `/v1/dash/apartments/import` | POST | `units`, manage |
+| `/v1/dash/auth/code` | POST | anyone |
 | `/v1/dash/auth/forgot` | POST | anyone |
 | `/v1/dash/auth/password` | POST | anyone |
 | `/v1/dash/auth/sign-in` | POST | anyone |
@@ -179,6 +184,8 @@ For office employees, in a browser only. They sign in with email and password an
 | `/v1/dash/unit-types/[id]` | PATCH | `fees`, manage |
 | `/v1/dash/units` | GET | `access_requests`, view |
 | `/v1/dash/units` | POST | `units`, manage |
+
+An employee who lost their phone: another manager resets the codes in Team and permissions. If there is no other manager, check who is asking, then run `UPDATE staff SET totp_secret = NULL, totp_last_step = NULL WHERE lower(email) = '…'` as the owner of the database.
 
 Links to choose a password go out by email ([Resend](https://resend.com)). While developing without `RESEND_API_KEY`, the link is printed in the terminal.
 

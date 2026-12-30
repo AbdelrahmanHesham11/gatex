@@ -11,6 +11,7 @@ const body = z.discriminatedUnion("change", [
   object({ change: z.literal("permissions"), can: z.partialRecord(pages, z.union([z.literal(1), z.literal(2)])) }), // the complete list
   object({ change: z.literal("skills"), skills }),
   object({ change: z.literal("access"), on: z.boolean() }),
+  object({ change: z.literal("second_step") }), // lost their phone
 ]);
 
 /** The database refuses giving anybody more than you have, and changing somebody who has more. */
@@ -18,6 +19,7 @@ export const PATCH = dash("team", 2, { ...byId, body }, async ({ db, staff, para
   const [person] = await db<{ kind: string; full_name: string; role_id: number | null }>("SELECT kind, full_name, role_id FROM staff WHERE id = $1", [params.id]);
   if (!person) throw notFound();
   if (body.change === "access") { await db("SELECT set_employee_access($1, NULL, $2, $3)", [staff.id, params.id, body.on]); return; }
+  if (body.change === "second_step") { await db("SELECT reset_second_step($1, NULL, $2)", [staff.id, params.id]); return; }
   if (body.change === "role") { await db("SELECT assign_role($1, NULL, $2, $3)", [staff.id, params.id, body.role_id]); return; }
   if (body.change === "permissions") {
     if (params.id === staff.id) throw new ApiError(403, "not_yourself"); // so nobody locks themselves out

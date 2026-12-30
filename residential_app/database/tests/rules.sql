@@ -42,10 +42,15 @@ select approve_login_by_id(2,1);
 select is_true('sign-in warning in Arabic',exists(select 1 from notifications where user_id=2 and title like 'سيتغير رقم دخولك%'));
 insert into users(mobile) values('+201000000071');
 insert into login_changes(user_id,old_mobile,new_mobile,method,old_verified_at) select id,mobile,'+201000000072','old_code',now() from users where mobile='+201000000071';
+select blocked('changing to a number nobody confirmed',format('select complete_login_change(%s)',(select id from login_changes where new_mobile='+201000000072')));
+select blocked('marking it done by hand',$$update login_changes set status='done',finished_at=now() where new_mobile='+201000000072'$$);
+update login_changes set new_verified_at=now() where new_mobile='+201000000072';
 select complete_login_change((select id from login_changes where new_mobile='+201000000072'));
-select is_true('a code to the old number changes it',exists(select 1 from users where mobile='+201000000072' and not mobile_proven));
-insert into login_changes(user_id,old_mobile,new_mobile,method,old_verified_at) select id,mobile,'+201000000073','old_code',now()-interval '16 minutes' from users where mobile='+201000000072';
+select is_true('a code to both numbers changes it',exists(select 1 from users where mobile='+201000000072' and mobile_proven));
+insert into login_changes(user_id,old_mobile,new_mobile,method,old_verified_at,new_verified_at) select id,mobile,'+201000000073','old_code',now()-interval '16 minutes',now() from users where mobile='+201000000072';
 select blocked('an old code used after 15 minutes',format('select complete_login_change(%s)',(select id from login_changes where new_mobile='+201000000073')));
+update login_changes set old_verified_at=now(),new_verified_at=now()-interval '16 minutes' where new_mobile='+201000000073';
+select blocked('a new number confirmed more than 15 minutes ago',format('select complete_login_change(%s)',(select id from login_changes where new_mobile='+201000000073')));
 delete from login_changes where new_mobile in ('+201000000072','+201000000073'); delete from users where mobile='+201000000072';
 
 -- A rental: the tenant gets a separate household and the owner stays
@@ -73,7 +78,7 @@ select is_true('the sellers are out and the buyer is in',(select string_agg(full
 select is_true('the tenant stays',exists(select 1 from unit_members where unit_id=1 and role='tenant' and status='active'));
 
 -- Languages
-select is_true('every reason has both languages',(select bool_and(length(label_ar)>3) and count(*)=25 from decision_reasons));
+select is_true('every reason has both languages',(select bool_and(length(label_ar)>3) and count(*)=26 from decision_reasons));
 update access_requests set created_at=now()-interval '25 hours';
 select alert_management(); select alert_management();
 select is_true('late alert once, in English',(select count(*)=1 from staff_notifications where staff_id=1 and title='Eve has waited 24 hours'));
@@ -118,3 +123,10 @@ select is_true('5 refused scans are told once',(select count(*)=2 from staff_not
 insert into residencies(compound_id,unit_id,kind,contract_ends_on) values(1,2,'tenant',current_date+5);
 select staff_extend_rental(1,(select id from residencies where kind='tenant' and unit_id=2 and ended_at is null),current_date+300);
 select is_true('a rental goes on',exists(select 1 from residencies where unit_id=2 and contract_ends_on=current_date+300));
+
+-- wrong passwords from strangers don't lock out a computer the employee used before
+select start_password_check('lock@x.y','7.7.7.'||(g/5)) from generate_series(0,59) g \g /dev/null
+select is_true('60 wrong tries stop an unknown computer',not start_password_check('lock@x.y','8.8.8.8'));
+select is_true('but not a known one',start_password_check('lock@x.y','8.8.8.8','d1'));
+select start_password_check('lock@x.y','8.8.8.8','d1') from generate_series(1,4) \g /dev/null
+select is_true('a known one has 5 tries itself',not start_password_check('lock@x.y','8.8.8.8','d1'));

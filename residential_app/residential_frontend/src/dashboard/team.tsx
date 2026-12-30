@@ -82,7 +82,7 @@ function PersonDialog({ p, roles, onClose }: { p: Person; roles: RoleInfo[]; onC
   const { t, lang } = useLook();
   const f = useFormat(), me = useMe(), toast = useToast();
   const self = p.id === me.me.id, change = canManage(me, 'team') && !self && fits(p.can, me.can);
-  const [role, setRole] = useState<number | null>(p.role_id), [can, setCan] = useState<Can>(p.can ?? {}), [skills, setSkills] = useState(p.skills), [stopping, setStopping] = useState(false);
+  const [role, setRole] = useState<number | null>(p.role_id), [can, setCan] = useState<Can>(p.can ?? {}), [skills, setSkills] = useState(p.skills), [stopping, setStopping] = useState(false), [resetting, setResetting] = useState(false);
   const save = useAction((v: object) => api('PATCH', `/team/${p.id}`, v), t('Saved', 'تم الحفظ'), onClose);
   const invite = useAction(() => api<{ emailed: boolean }>('POST', `/team/${p.id}/invite`), undefined, (r) => toast(r.emailed ? t('Invitation sent', 'تم إرسال الدعوة') : t("The email didn't go out. Try again later.", 'لم يُرسل البريد. حاول لاحقًا.')));
   const answer = p.kind === 'office' ? (role ? { change: 'role', role_id: role } : { change: 'permissions', can }) : { change: 'skills', skills };
@@ -101,7 +101,9 @@ function PersonDialog({ p, roles, onClose }: { p: Person; roles: RoleInfo[]; onC
       {p.kind === 'technician' && <SkillPicker disabled={!change} picked={skills} onChange={setSkills} />}
       <Failure error={save.error ?? invite.error} />
       {stopping && <p className="note warn">{t('They are signed out at once and can\'t sign in until you allow it again.', 'سيتم تسجيل خروجه فورًا ولن يتمكن من الدخول حتى تسمح له مجددًا.')}</p>}
+      {resetting && <p className="note warn">{t('Only do this if they lost their phone, and make sure it is really them. They are signed out, and set up their authenticator app again with their password.', 'افعل ذلك فقط إذا فقد هاتفه، وتأكد أنه هو فعلًا. سيتم تسجيل خروجه ويعيد إعداد تطبيق المصادقة باستخدام كلمة المرور.')}</p>}
       <div className="dialog-foot">
+        {change && p.second_step && p.status === 'active' && <Button busy={save.isPending} onClick={() => (resetting ? save.mutate({ change: 'second_step' }) : setResetting(true))}>{resetting ? t('Yes, reset the codes', 'نعم، إعادة ضبط الرموز') : t('Lost their phone?', 'فقد هاتفه؟')}</Button>}
         {p.kind === 'office' && p.status === 'invited' && canManage(me, 'add_employees') && <Button busy={invite.isPending} onClick={() => invite.mutate()}>{t('Send the invitation again', 'إعادة إرسال الدعوة')}</Button>}
         {change && (p.status === 'stopped' ? <Button busy={save.isPending} onClick={() => save.mutate({ change: 'access', on: true })}>{t('Allow again', 'السماح مجددًا')}</Button>
           : <Button look="danger" busy={save.isPending} onClick={() => (stopping ? save.mutate({ change: 'access', on: false }) : setStopping(true))}>{stopping ? t('Yes, stop access', 'نعم، إيقاف الدخول') : t('Stop access', 'إيقاف الدخول')}</Button>)}

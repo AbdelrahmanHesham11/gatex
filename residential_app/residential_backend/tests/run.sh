@@ -49,4 +49,4 @@ fi
 server=$!
 for _ in $(seq 60); do curl -fs "$API_URL/v1/health" >/dev/null && break; sleep 0.5; done
 curl -fs "$API_URL/v1/health" >/dev/null || { cat "$API_LOG"; exit 1; }
-node --test --test-concurrency=1 --test-reporter=spec ${TESTS:-tests/api.test.ts tests/push.test.ts tests/dash.test.ts} || { grep -v '"path"' "$API_LOG" | tail -30; exit 1; }
+node --test --test-concurrency=1 --test-reporter=spec ${TESTS:-tests/api.test.ts tests/push.test.ts tests/dash.test.ts tests/edges.test.ts} || { grep -v '"path"' "$API_LOG" | tail -30; exit 1; }
