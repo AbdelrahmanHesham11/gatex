@@ -53,6 +53,7 @@ export const alertName = (a: Alert, t: T) => ({
 } as const)[a];
 /** The log is kept in English. These are its Arabic words; one that isn't here is shown as it is. */
 const ACTIONS: Record<string, string> = {
+  'Changed their name': 'غيّر اسمه', 'Cancelled a booking': 'ألغى حجزًا',
   'Opened a contract': 'فتح عقدًا', 'Opened an ID card': 'فتح بطاقة هوية',
   'Approved an apartment request': 'قبل طلب شقة', 'Rejected an apartment request': 'رفض طلب شقة', 'Asked for a document': 'طلب مستندًا', 'Approved a transfer': 'قبل نقل ملكية', 'Rejected a transfer': 'رفض نقل ملكية',
   'Approved a new name': 'قبل اسمًا جديدًا', 'Approved a new mobile': 'قبل رقم تواصل جديدًا', 'Approved a new email': 'قبل بريدًا جديدًا', 'Approved a new photo': 'قبل صورة جديدة',

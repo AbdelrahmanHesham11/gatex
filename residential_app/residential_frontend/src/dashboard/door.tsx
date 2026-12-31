@@ -36,7 +36,7 @@ function SecondStep({ next, onAgain }: { next: Next; onAgain: () => void }) {
         </>}
         <Input label={t('6-digit code', 'الرمز المكون من 6 أرقام')} dir="ltr" inputMode="numeric" autoComplete="one-time-code" required autoFocus pattern="\d{6}" title="123456" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
         <Failure error={send.error} />
-        <Button look="primary" type="submit" busy={send.isPending}>{t('Sign in', 'دخول')}</Button>
+        <Button look="primary" big type="submit" busy={send.isPending}>{t('Sign in', 'دخول')}</Button>
         {!setUp && <p className="muted small">{t('Lost your phone? Another manager can reset your codes in Team and permissions.', 'فقدت هاتفك؟ يمكن لمدير آخر إعادة ضبط رموزك من الفريق والصلاحيات.')}</p>}
         <Button look="plain" onClick={onAgain}>{t('Start again', 'البدء من جديد')}</Button>
       </form>
@@ -53,13 +53,13 @@ export function SignIn() {
   if (session.data) return <Navigate to="/dashboard" replace />;
   if (next) return <SecondStep next={next} onAgain={() => { setNext(undefined); setPassword(''); send.reset(); }} />;
   return (
-    <Door title={t('Sign in', 'تسجيل الدخول')} about={t('For compound management', 'لإدارة الكمبوند')}>
+    <Door title={t('Sign in', 'تسجيل الدخول')} about={t('Use your work email.', 'استخدم بريد العمل.')}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
         <Input label={t('Email', 'البريد الإلكتروني')} type="email" dir="ltr" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
         <Input label={t('Password', 'كلمة المرور')} type="password" dir="ltr" autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} />
         <Failure error={send.error} />
-        <Button look="primary" type="submit" busy={send.isPending}>{t('Continue', 'متابعة')}</Button>
-        <Link className="muted small" to="/dashboard/forgot">{t('Forgot your password?', 'نسيت كلمة المرور؟')}</Link>
+        <Button look="primary" big type="submit" busy={send.isPending}>{t('Continue', 'متابعة')}</Button>
+        <Link className="copper-text small" to="/dashboard/forgot">{t('Forgot your password?', 'نسيت كلمة المرور؟')}</Link>
       </form>
     </Door>
   );
@@ -75,9 +75,9 @@ export function Forgot() {
         <form className="stack" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
           <Input label={t('Email', 'البريد الإلكتروني')} type="email" dir="ltr" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
           <Failure error={send.error} />
-          <Button look="primary" type="submit" busy={send.isPending}>{t('Send the link', 'إرسال الرابط')}</Button>
+          <Button look="primary" big type="submit" busy={send.isPending}>{t('Send the link', 'إرسال الرابط')}</Button>
         </form>)}
-      <Link className="muted small" to="/dashboard/sign-in">{t('Back to sign in', 'العودة لتسجيل الدخول')}</Link>
+      <Link className="btn big" to="/dashboard/sign-in">{t('Back to sign in', 'العودة لتسجيل الدخول')}</Link>
     </Door>
   );
 }
@@ -101,7 +101,7 @@ export function Password() {
           <Input label={t('New password', 'كلمة المرور الجديدة')} type="password" dir="ltr" autoComplete="new-password" autoFocus maxLength={128} bad={tried && short} hint={t('8 characters or more', '8 أحرف أو أكثر')} value={password} onChange={(e) => setPassword(e.target.value)} />
           <Input label={t('The same password again', 'أعد كتابة كلمة المرور')} type="password" dir="ltr" autoComplete="new-password" maxLength={128} bad={tried && different} hint={tried && different ? t("The two passwords aren't the same", 'كلمتا المرور غير متطابقتين') : undefined} value={again} onChange={(e) => setAgain(e.target.value)} />
           <Failure error={send.error} />
-          <Button look="primary" type="submit" busy={send.isPending}>{t('Save and continue', 'حفظ ومتابعة')}</Button>
+          <Button look="primary" big type="submit" busy={send.isPending}>{t('Save and continue', 'حفظ ومتابعة')}</Button>
         </form>)}
     </Door>
   );

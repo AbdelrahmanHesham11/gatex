@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Icon } from './icon';
 
 const Context = createContext<(text: string) => void>(() => {});
 export const useToast = () => useContext(Context);
@@ -10,5 +11,5 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(timer);
   }, [toast]);
-  return <Context value={(text) => setToast({ text })}>{children}<div role="status">{toast && <div className="toast">{toast.text}</div>}</div></Context>;
+  return <Context value={(text) => setToast({ text })}>{children}<div role="status">{toast && <div className="toast"><Icon name="check" />{toast.text}</div>}</div></Context>;
 }

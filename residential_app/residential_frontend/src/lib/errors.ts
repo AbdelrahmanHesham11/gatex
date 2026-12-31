@@ -7,6 +7,7 @@ export function explain(error: unknown, t: T): string {
   const code = error instanceof ApiError ? error.code : '';
   switch (code) {
     case 'offline': return t("Can't reach GateX. Check your internet and try again.", 'تعذر الاتصال بـ GateX. تحقق من الإنترنت وحاول مرة أخرى.');
+    case 'booking_is_final': return t('This booking is over or already cancelled.', 'انتهى هذا الحجز أو أُلغي بالفعل.');
     case 'already_decided': case 'transfer_not_waiting': case 'login_change_not_open': return t('Somebody already decided this one.', 'تم اتخاذ القرار في هذا الطلب بالفعل.');
     case 'already_has_access': return t('This person already has access to this apartment.', 'هذا الشخص لديه صلاحية لهذه الشقة بالفعل.');
     case 'already_rented': return t('This apartment already has a tenant. End that rental first.', 'هذه الشقة مؤجرة بالفعل. أنهِ الإيجار الحالي أولًا.');

@@ -1,0 +1,7 @@
+{
+  "name": "gatex-residential",
+  "private": true,
+  "scripts": {
+    "dev": "demo/run.sh"
+  }
+}

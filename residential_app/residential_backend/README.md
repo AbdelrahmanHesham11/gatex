@@ -135,12 +135,15 @@ For office employees, in a browser only. They sign in with email and password, t
 | `/v1/dash/apartments` | GET | `units`, view |
 | `/v1/dash/apartments/[id]` | GET | `units`, view |
 | `/v1/dash/apartments/[id]` | PATCH | `units`, manage |
+| `/v1/dash/apartments/[id]/activity` | GET | `units`, view. Each part also needs its own page's permission |
 | `/v1/dash/apartments/import` | POST | `units`, manage |
 | `/v1/dash/auth/code` | POST | anyone |
 | `/v1/dash/auth/forgot` | POST | anyone |
 | `/v1/dash/auth/password` | POST | anyone |
 | `/v1/dash/auth/sign-in` | POST | anyone |
 | `/v1/dash/auth/sign-out` | POST | every employee |
+| `/v1/dash/bookings/[id]` | GET | `facilities`, view |
+| `/v1/dash/bookings/[id]/cancel` | POST | `facilities`, manage |
 | `/v1/dash/entries` | GET | `gate_entries`, view |
 | `/v1/dash/entries/export` | GET | `gate_entries`, view |
 | `/v1/dash/facilities` | GET | `facilities`, view |
@@ -148,6 +151,7 @@ For office employees, in a browser only. They sign in with email and password, t
 | `/v1/dash/facilities/[id]` | PUT | `facilities`, manage |
 | `/v1/dash/facilities/[id]/day` | GET | `facilities`, view |
 | `/v1/dash/facilities/[id]/hours` | POST | `facilities`, manage |
+| `/v1/dash/facilities/day` | GET | `facilities`, view |
 | `/v1/dash/fees` | GET | `fees`, view |
 | `/v1/dash/fees/[id]` | GET | `fees`, view |
 | `/v1/dash/fees/[id]/payments` | POST | `fees`, manage |
@@ -161,6 +165,8 @@ For office employees, in a browser only. They sign in with email and password, t
 | `/v1/dash/maintenance/[id]` | GET | `maintenance`, view |
 | `/v1/dash/maintenance/[id]` | PATCH | `maintenance`, manage |
 | `/v1/dash/me` | GET, PATCH | every employee |
+| `/v1/dash/me/activity` | GET | every employee, only their own last lines |
+| `/v1/dash/me/password` | POST | every employee |
 | `/v1/dash/notifications` | GET, PATCH | every employee |
 | `/v1/dash/overview` | GET | every employee |
 | `/v1/dash/passes` | GET | `guest_passes`, view |

@@ -7,7 +7,7 @@ import { useLook } from '../lib/language';
 import { canManage, useMe } from '../lib/me';
 import { useAction, useGet } from '../lib/query';
 import type { FeeDetail, FeeMonth, FeeState } from '../lib/types';
-import { Button, Dialog, Empty, Failure, Header, Input, Loaded, Tabs, Tag } from '../ui/kit';
+import { Button, Dialog, Empty, Failure, Find, Header, Input, Loaded, Tabs, Tag } from '../ui/kit';
 
 const useStateTag = () => { const { t } = useLook(); return (s: FeeState) => ({ unpaid: ['bad', t('Unpaid', 'غير مدفوع')], part_paid: ['warn', t('Part paid', 'مدفوع جزئيًا')], paid: ['good', t('Paid', 'مدفوع')] } as const)[s]; };
 const isMoney = (v: string) => /^\d{1,9}(\.\d{1,2})?$/.test(v) && Number(v) > 0;
@@ -39,9 +39,9 @@ export function Fees() {
               <div className="card tile"><span className="muted">{t('Still to pay', 'المتبقي')}</span><b className="num">{f.money(totals.remaining)}</b><span className="muted small">{t(`${totals.bills - totals.paid_bills} apartments`, `${totals.bills - totals.paid_bills} شقة`)}</span></div>
             </section>
             <div className="card">
-              <div className="row between wrap pad">
+              <div className="tools pad">
                 <Tabs value={filter} onChange={setFilter} options={[{ value: 'all', label: t('All', 'الكل') }, ...(['unpaid', 'part_paid', 'paid'] as const).map((s) => ({ value: s, label: state(s)[1] }))]} />
-                <input className="input" style={{ width: 220 }} type="search" aria-label={t('Find an apartment', 'ابحث عن شقة')} placeholder={t('Apartment number', 'رقم الشقة')} maxLength={40} value={q} onChange={(e) => setQ(e.target.value)} />
+                <Find label={t('Apartment number', 'رقم الشقة')} value={q} onChange={setQ} />
               </div>
               {!fees.length ? <Empty icon="money">{totals.bills ? t('No apartment matches', 'لا توجد شقة مطابقة') : t('No bills this month. Set the monthly fees, and they are made on the first of the month.', 'لا توجد فواتير هذا الشهر. حدد الرسوم الشهرية لتصدر في أول الشهر.')}</Empty> : (
                 <div className="scroll"><table>

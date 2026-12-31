@@ -12,6 +12,8 @@ The port must stay 3001, because the API only accepts the addresses in its `WEB_
 
 **First sign-in:** press "Forgot your password?" and type the employee's email. Without a Resend key, the link is printed in the terminal of the API.
 
+**Everything at once, on an empty computer:** `../demo/run.sh` starts a database, the API and this website. See [demo](../demo/README.md).
+
 ## Where things are
 
 | Folder | What |

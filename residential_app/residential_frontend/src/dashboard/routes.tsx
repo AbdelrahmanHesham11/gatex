@@ -14,6 +14,7 @@ import { News } from './news';
 import { Notifications } from './notifications';
 import { Overview } from './overview';
 import { Passes } from './passes';
+import { Profile } from './profile';
 import { Profiles } from './profiles';
 import { Settings } from './settings';
 import { Crashed, Shell } from './shell';
@@ -43,6 +44,7 @@ export const routes: RouteObject[] = [
     { path: 'settings', Component: Settings },
     { path: 'activity', Component: Activity },
     { path: 'notifications', Component: Notifications },
+    { path: 'profile', Component: Profile },
     { path: '*', element: <Navigate to="/dashboard" replace /> },
   ] },
   { path: '*', element: <Navigate to="/dashboard" replace /> },
