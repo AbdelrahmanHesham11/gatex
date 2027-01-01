@@ -20,25 +20,32 @@ export const GET = dash("maintenance", 1, byId, async ({ db, staff, params }) =>
   };
 });
 
-const body = z.discriminatedUnion("action", [object({ action: z.literal("assign"), technician_id: id }), object({ action: z.enum(["start", "close"]) })]);
+const body = z.discriminatedUnion("action", [
+  object({ action: z.literal("assign"), technician_id: id }),
+  object({ action: z.enum(["start", "close"]) }),
+  object({ action: z.literal("save"), technician_id: id.nullable(), status: z.enum(["received", "in_progress", "closed"]) }), // both at once
+]);
+const ORDER = ["received", "in_progress", "closed"];
 
 export const PATCH = dash("maintenance", 2, { ...byId, body }, async ({ db, staff, params, body }) => {
   const [job] = await db<{ request_no: number; status: string; technician_id: number | null }>("SELECT request_no, status, technician_id FROM maintenance_requests WHERE id = $1 FOR UPDATE", [params.id]);
   if (!job) throw notFound();
   if (job.status === "closed") throw new ApiError(409, "request_is_closed");
-  let about = `R-${job.request_no}`;
-  if (body.action === "assign") {
-    if (job.technician_id === body.technician_id) return;
-    const [t] = await db<{ full_name: string }>("SELECT full_name FROM staff WHERE id = $1 AND kind = 'technician' AND status <> 'stopped'", [body.technician_id]);
+  const save = body.action === "save";
+  const technician = body.action === "assign" || save ? body.technician_id : null, status = save ? body.status : { assign: job.status, start: "in_progress", close: "closed" }[body.action];
+  const done = async (event: string, action: string, about = "") => {
+    await db("INSERT INTO maintenance_events (request_id, event, staff_id) VALUES ($1, $2, $3)", [params.id, event, staff.id]);
+    await log(db, staff, "maintenance", action, `R-${job.request_no}${about}`);
+  };
+  if (technician && technician !== job.technician_id) {
+    const [t] = await db<{ full_name: string }>("SELECT full_name FROM staff WHERE id = $1 AND kind = 'technician' AND status <> 'stopped'", [technician]);
     if (!t) throw new ApiError(409, "not_a_technician");
-    await db("UPDATE maintenance_requests SET technician_id = $2, assigned_at = now() WHERE id = $1", [params.id, body.technician_id]);
-    about += `, ${t.full_name}`;
-  } else {
-    if (!job.technician_id) throw new ApiError(409, "choose_a_technician");
-    if (body.action === "start" && job.status === "in_progress") return;
-    await db(body.action === "start" ? "UPDATE maintenance_requests SET status = 'in_progress' WHERE id = $1" : "UPDATE maintenance_requests SET status = 'closed', closed_at = now() WHERE id = $1", [params.id]);
+    await db("UPDATE maintenance_requests SET technician_id = $2, assigned_at = now() WHERE id = $1", [params.id, technician]);
+    await done("assigned", "Assigned a technician", `, ${t.full_name}`);
   }
-  await db("INSERT INTO maintenance_events (request_id, event, staff_id) VALUES ($1, $2, $3)", [params.id, { assign: "assigned", start: "in_progress", close: "closed" }[body.action], staff.id]);
-  await log(db, staff, "maintenance", { assign: "Assigned a technician", start: "Started a request", close: "Closed a request" }[body.action], about);
+  if (ORDER.indexOf(status) <= ORDER.indexOf(job.status)) return; // work that started never goes back to received
+  if (!technician && !job.technician_id) throw new ApiError(409, "choose_a_technician");
+  await db("UPDATE maintenance_requests SET status = $2, closed_at = CASE WHEN $3 THEN now() END WHERE id = $1", [params.id, status, status === "closed"]);
+  await done(status, status === "closed" ? "Closed a request" : "Started a request");
 });
 export { OPTIONS };

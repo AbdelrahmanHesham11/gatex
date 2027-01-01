@@ -201,7 +201,7 @@ describe('bookings', () => {
     await go(mona, 'facilities/1');
     for (let i = 0; i < 3; i++) await mona.getByRole('button', { name: 'Next day' }).click();
     await mona.locator('.item', { hasText: 'Omar' }).getByRole('button', { name: 'Close' }).click();
-    await button(mona, 'Closed for repairs').click();
+    await mona.getByRole('radio', { name: 'Closed for repairs' }).check();
     await button(mona, 'Close this session').click();
     await see(mona, 'The session is closed');
     await reload(omar);
@@ -287,6 +287,22 @@ describe('the household', () => {
   });
 });
 
+describe('a refused change', () => {
+  step('Mona rejects a new name with a reason, and Omar reads it in the app', async () => {
+    await sql("INSERT INTO profile_changes (compound_id, user_id, unit_id, field, old_value, new_value) VALUES (1, 1, 1, 'name', 'Omar', 'Omar Fathy')");
+    await go(mona, 'profiles');
+    await button(mona, /Omar/).click();
+    await button(mona, 'Reject').click();
+    await mona.getByRole('radio', { name: "Doesn't match the contract" }).check();
+    await mona.getByRole('textbox').fill('Please send your ID card');
+    await mona.getByRole('button', { name: /^Reject|^Send/ }).click();
+    await see(mona, 'Saved. The resident was told.');
+    assert.equal(await one("SELECT full_name FROM unit_members WHERE user_id = 1"), 'Omar');
+    await app(omar, 'notifications');
+    await see(omar, /Doesn.t match the contract|Please send your ID card/);
+  });
+});
+
 describe('repairs', () => {
   step('from the request to the stars', async () => {
     await app(omar, 'maintenance/new');
@@ -300,10 +316,14 @@ describe('repairs', () => {
     assert.equal(await one('SELECT count(*)::int FROM maintenance_requests'), 1);
     await go(mona, 'maintenance');
     await button(mona, /kitchen tap/).click();
-    await button(mona, 'Assign').click();
-    await button(mona, 'Work started').click();
-    await button(mona, "It's fixed, close it").click();
-    await see(mona, 'Closed');
+    await mona.getByRole('radio', { name: /TechA/ }).check();
+    await button(mona, 'In progress').click();
+    await button(mona, 'Save').click();
+    await reload(omar);
+    await see(omar, /In progress/i);
+    await button(mona, 'Closed').click();
+    await button(mona, 'Save').click();
+    for (let i = 0; i < 40 && (await one('SELECT status::text FROM maintenance_requests')) !== 'closed'; i++) await mona.waitForTimeout(100);
     await reload(omar);
     await tap(omar, 'star-5');
     await see(omar, /thank/i);
@@ -327,6 +347,7 @@ describe('losing access', () => {
     await vera.getByRole('heading', { name: 'Overview' }).waitFor();
   });
   step('an employee whose access is stopped is out at once', async () => {
+    await go(mona, 'team');
     await button(mona, /ViewA/).click();
     await button(mona, 'Stop access').click();
     await button(mona, 'Yes, stop access').click();
@@ -353,7 +374,7 @@ describe('losing access', () => {
 });
 
 describe('every page, in both languages', () => {
-  const PAGES = ['', 'apartments', 'profiles', 'household', 'units', 'units/import', 'fees', 'maintenance', 'facilities', 'facilities/1', 'entries', 'passes', 'news', 'analytics', 'settings', 'team', 'activity', 'notifications'];
+  const PAGES = ['', 'apartments', 'profiles', 'household', 'units', 'units/import', 'fees', 'maintenance', 'facilities', 'facilities/1', 'entries', 'passes', 'news', 'analytics', 'settings', 'team', 'activity', 'notifications', 'profile', 'apartments?id=1', 'units?id=1', 'team?id=1', 'team?add=1', 'maintenance?id=1', 'facilities?booking=1', 'analytics?topic=approvals', 'analytics?topic=maintenance', 'analytics?topic=facilities', 'analytics?topic=residents'];
   const SCREENS = ['', 'visitors', 'facilities', 'profile', 'passes/new', 'digital-id', 'maintenance', 'maintenance/new', 'bookings', 'bookings/new?facility=1', 'posts', 'notifications', 'fees/1', 'apartments', 'edit-profile', 'household', 'members/new', 'help', 'change-number', 'change-sign-in-number', 'delete-account'];
   /** Opens it and waits until everything has arrived. Nothing may stick out at the side. */
   async function check(page: Page, address: string, name: string) {
@@ -376,7 +397,7 @@ describe('every page, in both languages', () => {
   const dashboard = PAGES.map((p) => `${SITE}/dashboard/${p}`);
   for (const language of ['English', 'Arabic']) {
     step(`the dashboard on a computer and on a phone: ${language}`, async () => {
-      await go(mona, '');
+      await go(mona, language === 'Arabic' ? 'profile' : '');
       if (language === 'Arabic') { await button(mona, 'العربية').click(); await mona.locator('html[dir=rtl]').waitFor(); }
       for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) await checkAll(mona, size, dashboard);
     });

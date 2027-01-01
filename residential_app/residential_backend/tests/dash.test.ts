@@ -165,7 +165,7 @@ describe("who may do what", () => {
   test("viewing gives no changes, and every change needs a permission", async () => {
     assert.ok(routes.length > 30, String(routes.length));
     for (const r of routes) {
-      if (r.page === "null") { assert.match(`${r.method} ${r.path}`, /^(GET|PATCH) \/me$|^POST \/auth\/sign-out$|^GET \/overview$|^POST \/files$|^GET \/files\/1$|^(GET|PATCH) \/notifications$/); continue; }
+      if (r.page === "null") { assert.match(`${r.method} ${r.path}`, /^(GET|PATCH) \/me$|^POST \/auth\/sign-out$|^POST \/me\/password$|^GET \/me\/activity$|^GET \/overview$|^POST \/files$|^GET \/files\/1$|^(GET|PATCH) \/notifications$/); continue; }
       if (r.method !== "GET") assert.equal(r.level, 2, r.path);
       if (r.method !== "GET") await refused("not_allowed", r.method, r.path, view, {});
     }
@@ -245,7 +245,7 @@ describe("the work", () => {
     await ok("POST", `/household-requests/${yes.request}/decide`, a, { approve: true });
     await ok("POST", `/household-requests/${no.request}/decide`, a, { approve: false, reason: "household.unconfirmed", note: "Call us" });
     assert.deepEqual(await sql("SELECT status::text, user_id::int FROM unit_members WHERE id = ANY ($1) ORDER BY id", [[yes.member, no.member]]), [{ status: "active", user_id: user }, { status: "rejected", user_id: null }]);
-    for (const q of ["access-requests", "profile-changes", "household-requests", "transfers"]) for (const tab of ["waiting", "done"]) await ok("GET", `/${q}?tab=${tab}`, a);
+    for (const q of ["access-requests", "profile-changes", "household-requests", "transfers"]) for (const tab of ["waiting", "document_needed", "approved", "rejected"]) await ok("GET", `/${q}?tab=${tab}`, a);
     await ok("GET", "/login-changes", a);
   });
   test("overview", async () => {
@@ -253,6 +253,21 @@ describe("the work", () => {
     const o = await ok("GET", "/overview", a);
     assert.ok(o.technicians.some((x: any) => x.full_name === "Not signed in yet"));
     assert.ok(o.jobs.open >= 0 && Array.isArray(o.bookings) && Number(o.fees.billed) > 0);
+    // the list has everything the menu counts, also somebody who lost their number
+    const { waiting } = await ok("GET", "/me", a);
+    assert.equal(o.waiting.length, waiting.access_requests + waiting.profile_changes + waiting.household);
+    assert.deepEqual(o.waiting.filter((w: any) => w.kind === "number").map((w: any) => w.unit), ["A1"]);
+    const few = await ok("GET", "/overview", view);
+    assert.ok(few.entries && !JSON.stringify((await ok("GET", "/overview", b)).waiting).includes("A1"));
+  });
+  test("requests: found by name, apartment and link, with how many are waiting", async () => {
+    const all = await ok("GET", "/access-requests?tab=approved", a), one = all.requests[0];
+    assert.ok(one.decided_at && all.counts.waiting >= 0);
+    for (const q of [one.full_name.slice(0, 4).toLowerCase(), one.mobile, one.unit_number]) assert.ok((await ok("GET", `/access-requests?tab=approved&q=${encodeURIComponent(q)}`, a)).requests.some((r: any) => r.id === one.id), q);
+    assert.equal((await ok("GET", "/access-requests?tab=approved&q=%25", a)).requests.length, 0); // a % is only a letter
+    assert.deepEqual((await ok("GET", `/access-requests?id=${one.id}`, a)).requests.map((r: any) => r.id), [one.id]);
+    assert.equal((await ok("GET", `/access-requests?id=${one.id}`, b)).requests.length, 0);
+    for (const path of ["transfers", "profile-changes", "household-requests"]) assert.ok((await ok("GET", `/${path}?q=zzz`, a)).counts, path);
   });
   test("fees: pay a part, never too much, and undo", async () => {
     const [fee] = await sql("SELECT id::int, to_char(month, 'YYYY-MM') AS month, amount::text FROM service_fees WHERE id = 1");
@@ -287,8 +302,12 @@ describe("the work", () => {
     const [{ id: n }] = await sql("INSERT INTO posts (compound_id, kind, status, title_en, body_en, author_user_id) VALUES (1, 'neighbour', 'waiting', 'Lost cat', 'Grey', 1) RETURNING id::int");
     assert.equal((await ok("GET", "/posts?tab=waiting", a)).posts.find((p: any) => p.id === n).unit, "A1");
     await ok("POST", `/posts/${n}/decide`, a, { action: "publish" });
+    assert.deepEqual([(await ok("GET", "/posts?kind=neighbour&q=cat", a)).posts.map((p: any) => p.id), (await ok("GET", `/posts?id=${n}`, a)).posts.length, (await ok("GET", `/posts?id=${n}`, b)).posts.length, (await ok("GET", "/posts?kind=event&q=cat", a)).posts.length], [[n], 1, 0, 0]);
     await refused("already_decided", "POST", `/posts/${n}/decide`, a, { action: "reject", reason: "post.duplicate" });
     const soon = new Date(Date.now() + 864e5).toISOString();
+    await refused("reason_needed", "POST", `/posts/${n}/decide`, a, { action: "hide", reason: "pass.security" });
+    await ok("POST", `/posts/${n}/decide`, a, { action: "hide", reason: "post.private_details", note: "It shows a phone number" });
+    assert.deepEqual(await sql("SELECT status::text, reason_code, note FROM posts WHERE id = $1", [n]), [{ status: "hidden", reason_code: "post.private_details", note: "It shows a phone number" }]);
     await ok("POST", "/posts", a, { ...full, kind: "event", save: "schedule", event_at: soon, publish_at: soon });
     assert.equal((await ok("GET", "/posts?tab=scheduled", a)).posts.length, 1);
   });
@@ -306,6 +325,31 @@ describe("the work", () => {
     const [h] = (await ok("GET", `/facilities/${id}/day?day=${day}`, a)).hours;
     assert.deepEqual([h.closed, h.bookings], [false, null]);
     assert.equal((await ok("GET", "/facilities", a)).facilities.find((f: any) => f.id === id).capacity, 12);
+  });
+  test("bookings: the whole day on one plan, one booking opened, and cancelled once with a reason", async () => {
+    const day = await today(1), [{ id }] = await sql("INSERT INTO bookings (compound_id, facility_id, unit_id, user_id, day, start_time, people) VALUES (1, 1, 1, 1, $1, '15:00', 3) RETURNING id::int", [day]);
+    const hour = (hours: any[]) => hours.find((h) => h.facility_id === 1 && h.start_time.startsWith("15:00"));
+    const { hours } = await ok("GET", `/facilities/day?day=${day}`, a);
+    assert.deepEqual([hour(hours).used, hour(hours).bookings[0].id], [3, id]);
+    assert.ok((await ok("GET", `/facilities/day?day=${day}`, b)).hours.every((h: any) => h.facility_id === 2 && !h.bookings));
+    const full = await ok("GET", `/bookings/${id}`, a);
+    assert.deepEqual([full.unit, full.people, full.can_cancel, full.others.some((o: any) => o.id === id)], ["A1", 3, true, false]);
+    assert.equal((await call("GET", `/bookings/${id}`, b)).status, 404);
+    assert.equal((await call("POST", `/bookings/${id}/cancel`, b, { reason: "booking.repairs" })).status, 404);
+    for (const reason of ["pass.security", "booking.moved_out"]) await refused("reason_needed", "POST", `/bookings/${id}/cancel`, a, { reason });
+    const both = await Promise.all([1, 2].map(() => call("POST", `/bookings/${id}/cancel`, a, { reason: "booking.repairs", note: "The pump broke" })));
+    assert.deepEqual(both.map((r) => r.status).sort(), [204, 409]);
+    assert.equal(hour((await ok("GET", `/facilities/day?day=${day}`, a)).hours).used, 0); // the place is free again
+    assert.ok((await sql("SELECT 1 FROM notifications WHERE user_id = 1 AND link = $1", [`/bookings/${id}`])).length);
+    const [{ id: old }] = await sql("SELECT max(id)::int AS id FROM bookings WHERE status = 'cancelled'");
+    await refused("booking_is_final", "POST", `/bookings/${old}/cancel`, a, { reason: "booking.repairs" });
+  });
+  test("one apartment: everything that happened there, but only what this employee may open", async () => {
+    const all = await ok("GET", "/apartments/1/activity", a);
+    assert.deepEqual(Object.keys(all).sort(), ["bookings", "changes", "entries", "household", "maintenance", "passes", "requests"]);
+    assert.ok(all.bookings.n >= 1 && all.passes.rows.length <= 5 && !JSON.stringify(all).includes("share_code"));
+    const other = await ok("GET", "/apartments/1/activity", b);
+    assert.ok(Object.values(other).every((p: any) => p.n === 0 && !p.rows.length)); // A's apartment, seen from B
   });
   test("facilities: session lengths and hours of each weekday", async () => {
     const day = await today(3), next = await today(4), dow = (d: string) => String(new Date(d + "T12:00:00Z").getUTCDay());
@@ -343,6 +387,18 @@ describe("the work", () => {
     for (const step of [{ action: "assign", technician_id: tech.id }, { action: "start" }, { action: "close" }]) await ok("PATCH", `/maintenance/${job}`, a, step);
     await refused("request_is_closed", "PATCH", `/maintenance/${job}`, a, { action: "start" });
     assert.deepEqual((await ok("GET", `/maintenance/${job}`, a)).history.map((h: any) => h.event), ["sent", "assigned", "in_progress", "closed"]);
+
+    // technician and status in one step; work never goes backwards, and one search finds it
+    const [{ id: two, no }] = await sql("INSERT INTO maintenance_requests (compound_id, unit_id, user_id, category, title, description) VALUES (1, 1, 1, 'plumbing', 'Cold shower', 'No hot water at all') RETURNING id::int, request_no::int AS no");
+    const save = (technician_id: number | null, status: string) => ({ action: "save", technician_id, status });
+    await refused("choose_a_technician", "PATCH", `/maintenance/${two}`, a, save(null, "in_progress"));
+    await refused("not_a_technician", "PATCH", `/maintenance/${two}`, a, save(1, "in_progress"));
+    await ok("PATCH", `/maintenance/${two}`, a, save(tech.id, "in_progress"));
+    await ok("PATCH", `/maintenance/${two}`, a, save(tech.id, "received"));
+    assert.deepEqual(await sql("SELECT status::text, technician_id::int FROM maintenance_requests WHERE id = $1", [two]), [{ status: "in_progress", technician_id: tech.id }]);
+    for (const q of [`R-${no}`, "omar", "hassan"]) assert.ok((await ok("GET", `/maintenance?q=${q}`, a)).jobs.some((r: any) => r.id === two), q);
+    assert.ok((await ok("GET", "/maintenance", a)).counts.in_progress >= 1);
+    await ok("PATCH", `/maintenance/${two}`, a, save(tech.id, "closed"));
 
     mailWorks = false;
     const office = await add({ kind: "office", full_name: "Nour", email: "nour@gatex.test", role_id: 5 });
@@ -498,6 +554,8 @@ describe("the work", () => {
     assert.ok((await sql("SELECT 1 FROM notifications WHERE link = $1", [`/passes/${id}`])).length);
     for (const tab of ["today", "coming", "past"]) await ok("GET", `/passes?tab=${tab}&status=cancelled`, a);
     assert.equal((await ok("GET", "/passes?tab=coming&q=sara", b)).passes.length, 0);
+    assert.equal((await ok("GET", "/passes?tab=coming&q=sara", a)).passes.length, 0); // it has its own tab now
+    assert.deepEqual((await ok("GET", "/passes?tab=cancelled&q=omar", a)).passes.map((p: any) => p.id).includes(id), true); // also by the resident
   });
   test("gate entries: pages without gaps, and a file that Excel can't run", async () => {
     await sql("INSERT INTO gate_entries (compound_id, gate_id, unit_id, kind, accepted, person_name) SELECT 1, 1, 1, 'resident', true, 'Person ' || n FROM generate_series(1, 120) n"); // all in the same microsecond
@@ -555,7 +613,9 @@ describe("the work", () => {
     const day = await today(-2);
     await sql("SELECT run_compound_day(1)");
     await sql("INSERT INTO gate_hourly (compound_id, day, hour, area_id, gate_id, kind, accepted, rejected) VALUES (1, $1, 18, 1, 1, 'resident', 40, 1), (1, $1, 19, 1, 1, 'guest', 10, 0), (1, $1::date - 7, 19, 1, 1, 'guest', 5, 0)", [day]);
-    for (const topic of ["gate", "approvals", "maintenance", "facilities", "residents"]) for (const days of [7, 30, 90, 365]) for (const area of ["", "&area_id=1"]) await ok("GET", `/analytics?topic=${topic}&days=${days}${area}`, a);
+    await sql("WITH s AS (INSERT INTO staff (compound_id, kind, full_name, email, status, password_hash) VALUES (1, 'office', 'Reader', 'reader@gatex.test', 'active', 'h') RETURNING id) INSERT INTO staff_permissions (staff_id, page, level) SELECT id, 'analytics', 1 FROM s");
+    const reader = await enter("reader@gatex.test"); // their own, for the limit per person
+    for (const topic of ["gate", "approvals", "maintenance", "facilities", "residents"]) for (const days of [7, 30, 90, 365, "month", "quarter", "half", "year"]) for (const area of ["", "&area_id=1"]) await ok("GET", `/analytics?topic=${topic}&days=${days}${area}`, reader);
     const gate = await ok("GET", "/analytics?topic=gate&days=7", a);
     const [live] = await sql("SELECT count(*) FILTER (WHERE accepted)::int AS n FROM gate_entries WHERE compound_id = 1 AND (occurred_at AT TIME ZONE 'Africa/Cairo')::date = $1", [await today()]);
     assert.equal(gate.points.length, 7);
@@ -563,6 +623,8 @@ describe("the work", () => {
     assert.equal(gate.points.reduce((n: number, x: any) => n + x.residents + x.guests, 0), 50 + live.n);
     assert.deepEqual([gate.now.residents + gate.now.guests, gate.before.guests], [50 + live.n, 5]);
     assert.equal((await ok("GET", "/analytics?topic=gate&days=365", a)).points.length, 12);
+    const start = async (days: string) => (await ok("GET", `/analytics?days=${days}`, a)).from, now = await today(), month = Number(now.slice(5, 7)), first = (m: number) => `${now.slice(0, 5)}${String(m).padStart(2, "0")}-01`;
+    assert.deepEqual([await start("month"), await start("quarter"), await start("half"), await start("year")], [first(month), first(month - ((month - 1) % 3)), first(month > 6 ? 7 : 1), first(1)]);
     const work = await ok("GET", "/analytics?topic=maintenance&days=30", a);
     assert.ok(work.now.received >= 1 && work.categories.some((c: any) => c.category === "plumbing") && work.technicians.some((x: any) => x.closed >= 1));
     const decisions = await ok("GET", "/analytics?topic=approvals&days=30", a);
@@ -589,6 +651,30 @@ describe("the work", () => {
     assert.deepEqual([(await ok("GET", "/me", a)).unread, (await ok("GET", "/notifications", a)).off], [0, ["new_request"]]);
     await ok("PATCH", "/notifications", a, { alert: "new_request", on: true });
     assert.equal((await ok("GET", "/notifications", b)).notifications.length, 0);
+  });
+  test("my profile: name, photo and password", async () => {
+    const photo = await ok("POST", "/files", a, JPEG), theirs = await ok("POST", "/files", view, JPEG);
+    await ok("PATCH", "/me", a, { full_name: "ManA Adel", photo_file_id: photo.id });
+    const { me } = await ok("GET", "/me", a);
+    assert.deepEqual([me.full_name, me.photo_file_id], ["ManA Adel", photo.id]);
+    await refused("not_valid", "PATCH", "/me", a, { photo_file_id: theirs.id });
+    assert.equal((await call("PATCH", "/me", a, { full_name: "x" })).status, 422);
+    assert.equal((await call("PATCH", "/me", a, { email: "new@gatex.test" })).status, 422); // the way to sign in
+    assert.equal((await ok("GET", "/me/activity", a)).lines[0].action, "Changed their name");
+    assert.equal((await ok("GET", "/me/activity", b)).lines.some((l: any) => l.about.includes("ManA")), false);
+    await ok("PATCH", "/me", a, { full_name: "ManA", photo_file_id: null });
+
+    await sql("DELETE FROM password_failures");
+    const other = (await code("ma@gatex.test", (await password("ma@gatex.test")).json)).cookie!, fresh = "Copper-gate 77";
+    await refused("wrong_password", "POST", "/me/password", a, { current: "nope", password: fresh });
+    await refused("password_too_easy", "POST", "/me/password", a, { current: PASSWORD, password: "12345678" });
+    const changed = await call("POST", "/me/password", a, { current: PASSWORD, password: fresh });
+    assert.ok(changed.status < 300, JSON.stringify(changed.json));
+    a = changed.cookie ?? a;
+    assert.deepEqual([(await call("GET", "/me", a)).status, (await call("GET", "/me", other)).status], [200, 401]); // this computer stays, the others are out
+    assert.equal((await password("ma@gatex.test")).status, 422);
+    assert.equal((await password("ma@gatex.test", undefined, fresh)).status, 200);
+    await sql("DELETE FROM password_failures");
   });
   test("activity log: what I did, with filters, a file, and no way to change it", async () => {
     const { lines, people } = await ok("GET", "/activity?section=settings_team&staff_id=1", a);

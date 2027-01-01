@@ -266,6 +266,8 @@ GRANT USAGE ON SEQUENCE pass_no_seq, booking_no_seq, job_no_seq TO gatex_app;
 GRANT EXECUTE ON FUNCTION app_home, my_remove_member, my_delete_account, my_stop_login TO gatex_app;
 
 -- 7c. Employees see their own compound only. Roles, permissions, moves and removals go through the functions.
+
+--TODO : review with codex and test edge cases if we happen to host and if tany data leaks happened 
 DO $$
 DECLARE t text; v_cols text;
   mine text := 'compound_id = (SELECT my_staff_compound())';

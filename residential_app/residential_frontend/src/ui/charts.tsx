@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useLook } from '../lib/language';
 import { Button } from './kit';
 
 const useNumber = () => { const { lang } = useLook(); return (n: number) => new Intl.NumberFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', { maximumFractionDigits: 1 }).format(n); };
 
 /** A chart in a card, with the same numbers as a table behind a button. */
+/** The figures of the page as tables, for the file the export makes. */
+export type Sheets = Map<string, { head: string[]; rows: (string | number)[][] }>;
+export const SheetContext = createContext<Sheets | null>(null);
+export function useSheet(title: string, head: string[], rows: (string | number)[][]) {
+  const sheets = useContext(SheetContext);
+  useEffect(() => { sheets?.set(title, { head, rows }); return () => { sheets?.delete(title); }; });
+}
+
 export function ChartCard({ title, about, head, rows, children }: { title: string; about?: ReactNode; head: string[]; rows: (string | number)[][]; children: ReactNode }) {
   const { t } = useLook();
   const number = useNumber(), [table, setTable] = useState(false);
+  useSheet(title, head, rows);
   return (
     <section className="card pad stack">
       <div className="row between"><div><h2>{title}</h2>{about && <p className="muted small">{about}</p>}</div>{!!rows.length && <Button look="plain" aria-pressed={table} onClick={() => setTable(!table)}>{table ? t('Show the chart', 'عرض الرسم') : t('Show the numbers', 'عرض الأرقام')}</Button>}</div>
@@ -32,7 +41,10 @@ export function Figure({ label, value, now, before, better, unit = 'percent', ab
   return <div className="card tile"><span className="muted">{label}</span><b>{value}</b><span className="muted small">{note ?? '\u00A0'}</span></div>;
 }
 
-export interface Series { name: string; values: number[] }
+/** `before` = what it is compared with: grey and dashed. Null = nothing yet, such as the hours that are still to come. */
+export interface Series { name: string; values: (number | null)[]; before?: boolean }
+const ink = (s: Series, i: number) => (s.before ? 'var(--faint)' : `var(--chart-${i + 1})`);
+const Key = ({ s, i }: { s: Series; i: number }) => <i className="line-key" style={s.before ? { borderTop: `2px dashed ${ink(s, i)}`, height: 0 } : { background: ink(s, i) }} />;
 const H = 220, TOP = 10, BOTTOM = 26, LEFT = 40, RIGHT = 12;
 const steps = (max: number) => {
   const raw = Math.max(max, 4) / 4, power = 10 ** Math.floor(Math.log10(raw)), step = Math.max(1, [1, 2, 2.5, 5, 10].find((s) => s * power >= raw)! * power);
@@ -44,7 +56,7 @@ export function Lines({ labels, series, title }: { labels: string[]; series: Ser
   const box = useRef<HTMLDivElement>(null), number = useNumber();
   const [width, setWidth] = useState(600), [at, setAt] = useState<number | null>(null);
   useEffect(() => { const watch = new ResizeObserver(([e]) => setWidth(Math.max(260, e.contentRect.width))); watch.observe(box.current!); return () => watch.disconnect(); }, []);
-  const ticks = steps(Math.max(...series.flatMap((s) => s.values))), top = ticks.at(-1)!, last = labels.length - 1;
+  const ticks = steps(Math.max(...series.flatMap((s) => s.values.map((v) => v ?? 0)))), top = ticks.at(-1)!, last = labels.length - 1;
   const x = (i: number) => (last ? LEFT + (i / last) * (width - LEFT - RIGHT) : (LEFT + width - RIGHT) / 2), y = (v: number) => TOP + (1 - v / top) * (H - TOP - BOTTOM);
   const every = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor((width - LEFT) / 80))));
   const keys = (e: KeyboardEvent) => {
@@ -53,7 +65,7 @@ export function Lines({ labels, series, title }: { labels: string[]; series: Ser
   };
   return (
     <div className="stack" style={{ gap: 8 }}>
-      {series.length > 1 && <div className="legend">{series.map((s, i) => <span key={s.name}><i className="line-key" style={{ background: `var(--chart-${i + 1})` }} />{s.name}</span>)}</div>}
+      {series.length > 1 && <div className="legend">{series.map((s, i) => <span key={s.name}><Key s={s} i={i} />{s.name}</span>)}</div>}
       <div ref={box} className="plot" dir="ltr" onPointerLeave={() => setAt(null)}
         onPointerMove={(e) => { const px = e.clientX - e.currentTarget.getBoundingClientRect().left; setAt(Math.min(last, Math.max(0, last ? Math.round(((px - LEFT) / (width - LEFT - RIGHT)) * last) : 0))); }}>
         <svg width={width} height={H} role="img" aria-label={title} tabIndex={0} onKeyDown={keys} onBlur={() => setAt(null)}>
@@ -61,23 +73,32 @@ export function Lines({ labels, series, title }: { labels: string[]; series: Ser
           {labels.map((l, i) => i % every === 0 && <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 && last ? 'start' : i === last ? 'end' : 'middle'}>{l}</text>)}
           {at !== null && <line x1={x(at)} x2={x(at)} y1={TOP} y2={H - BOTTOM} stroke="var(--edge-strong)" />}
           {series.map((s, i) => {
-            const path = s.values.map((v, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)} ${y(v).toFixed(1)}`).join('');
-            return <g key={s.name}>{series.length === 1 && last > 0 && <path d={`${path}L${x(last)} ${y(0)}L${x(0)} ${y(0)}Z`} fill={`var(--chart-${i + 1})`} opacity={0.1} />}
-              <path d={path} fill="none" stroke={`var(--chart-${i + 1})`} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-              {(at !== null || !last) && <circle cx={x(at ?? 0)} cy={y(s.values[at ?? 0])} r={4.5} fill={`var(--chart-${i + 1})`} stroke="var(--card)" strokeWidth={2} />}</g>;
+            const known = s.values.flatMap((v, k) => (v === null ? [] : [[x(k), y(v)] as const])), path = known.map(([a, b], k) => `${k ? 'L' : 'M'}${a.toFixed(1)} ${b.toFixed(1)}`).join('');
+            const here = s.values[at ?? 0];
+            return <g key={s.name}>{!i && known.length > 1 && series.filter((o) => !o.before).length === 1 && <path d={`${path}L${known.at(-1)![0]} ${y(0)}L${known[0][0]} ${y(0)}Z`} fill={ink(s, i)} opacity={0.1} />}
+              <path d={path} fill="none" stroke={ink(s, i)} strokeWidth={2} strokeDasharray={s.before ? '5 5' : undefined} strokeLinejoin="round" strokeLinecap="round" />
+              {(at !== null || !last) && here !== null && <circle cx={x(at ?? 0)} cy={y(here)} r={4.5} fill={ink(s, i)} stroke="var(--card)" strokeWidth={2} />}</g>;
           })}
         </svg>
         {at !== null && <div className="tip" style={x(at) > width / 2 ? { right: width - x(at) + 12 } : { left: x(at) + 12 }}><span className="muted small" dir="auto">{labels[at]}</span>
-          {series.map((s, i) => <span key={s.name} className="row" style={{ gap: 6 }}><i className="line-key" style={{ background: `var(--chart-${i + 1})` }} /><strong className="num">{number(s.values[at])}</strong><span className="muted">{s.name}</span></span>)}</div>}
+          {series.map((s, i) => { const v = s.values[at]; return v !== null && <span key={s.name} className="row" style={{ gap: 6 }}><Key s={s} i={i} /><strong className="num">{number(v)}</strong><span className="muted">{s.name}</span></span>; })}</div>}
       </div>
     </div>
   );
 }
 
-/** Amounts side by side. Every bar has its number, so nothing is hidden behind pointing at it. */
-export function Bars({ items }: { items: { name: string; n: number }[] }) {
-  const number = useNumber(), most = Math.max(1, ...items.map((i) => i.n));
-  return <ul className="bars">{items.map((i) => <li key={i.name}><span className="cut"><bdi>{i.name}</bdi></span><span className="track"><i style={{ width: `${(i.n / most) * 100}%`, minWidth: i.n ? 3 : 0 }} /></span><strong className="num">{number(i.n)}</strong></li>)}</ul>;
+/** Amounts under each other. Every bar has its number, so nothing is hidden behind pointing at it. `share` adds the part of the whole. */
+export function Bars({ items, share }: { items: { name: string; n: number }[]; share?: boolean }) {
+  const number = useNumber(), most = Math.max(1, ...items.map((i) => i.n)), all = items.reduce((n, i) => n + i.n, 0);
+  return <ul className="bars">{items.map((i) => <li key={i.name}><span className="cut"><bdi>{i.name}</bdi></span><span className="num"><strong>{number(i.n)}</strong>{share && !!all && <span className="muted"> {Math.round((i.n / all) * 100)}%</span>}</span><span className="bar"><i style={{ width: `${(i.n / most) * 100}%`, minWidth: i.n ? 3 : 0 }} /></span></li>)}</ul>;
+}
+
+/** The last days in a corner of a number. Its number is written beside it. */
+export function Spark({ values }: { values: number[] }) {
+  if (values.length < 2) return null;
+  const top = Math.max(...values), low = Math.min(...values), W = 84, H = 30;
+  const at = values.map((v, i) => [2 + (i / (values.length - 1)) * (W - 6), 3 + (1 - (v - low) / (top - low || 1)) * (H - 6)]);
+  return <svg className="spark" width={W} height={H} aria-hidden><polyline points={at.map((p) => p.join()).join(' ')} fill="none" stroke="var(--copper-edge)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" /><circle cx={at.at(-1)![0]} cy={at.at(-1)![1]} r={3} fill="var(--copper)" /></svg>;
 }
 
 /** Which hours of the week are busy. Darker = more. */

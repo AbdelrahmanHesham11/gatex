@@ -163,6 +163,23 @@ export async function chooseStaffPassword(token: string, password: string) {
   });
 }
 
+/** Somebody who is signed in chooses another password. The old one is asked again, and every other computer is signed out. */
+export async function changeStaffPassword(request: NextRequest, staff: Staff, current: string, next: string, network: string): Promise<void> {
+  const [me] = await asSignIn((db) => db<Person>("SELECT id, email, password_hash FROM staff WHERE id = $1 AND status = 'active'", [staff.id]));
+  const device = knownDevice(request, me.email), tries = `change:${staff.id}`;
+  const [{ ok }] = await asSignIn((db) => db<{ ok: boolean }>("SELECT start_password_check($1, $2, $3, 10) AS ok", [tries, network, device]));
+  if (!ok) throw new ApiError(429, "too_many_passwords");
+  if (!(await matches(current, Buffer.from(me.password_hash.slice(3), "base64")))) throw new ApiError(422, "wrong_password", ["current"]);
+  const sealed = "v1:" + (await sealPassword(next)).toString("base64");
+  await asSignIn(async (db) => {
+    // Only if it is still the password that was checked: a link used meanwhile wins
+    if (!(await db("UPDATE staff SET password_hash = $2 WHERE id = $1 AND password_hash = $3 AND status = 'active' RETURNING id", [staff.id, sealed, me.password_hash])).length) throw new ApiError(422, "sign_in_again");
+    await db("UPDATE staff_links SET used_at = now() WHERE staff_id = $1 AND used_at IS NULL", [staff.id]);
+    await db("DELETE FROM web_sessions WHERE staff_id = $1 AND token_hash <> $2", [staff.id, staff.sessionHash]);
+    await db("SELECT clear_password_failures($1, $2, $3)", [tries, network, device]);
+  });
+}
+
 export async function staffSignOut(staff: Staff): Promise<Response> {
   await asSignIn((db) => db("DELETE FROM web_sessions WHERE token_hash = $1", [staff.sessionHash]));
   return new Response(null, { status: 204, headers: { "Set-Cookie": cookie("", 0) } });

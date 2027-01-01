@@ -11,6 +11,7 @@ export function useFormat() {
   return {
     when: (iso: string) => at({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)),
     clock: (iso: string) => at({ hour: 'numeric', minute: '2-digit' }).format(new Date(iso)),
+    date: (iso: string) => at({ day: 'numeric', month: 'short' }).format(new Date(iso)),
     shortDay: (day: string) => at({ day: 'numeric', month: 'short' }, 'UTC').format(plainDay(day)),
     shortMonth: (day: string) => at({ month: 'short', year: '2-digit' }, 'UTC').format(plainDay(day)),
     wholeHour: (h: number) => at({ hour: 'numeric' }, 'UTC').format(new Date(Date.UTC(2026, 0, 1, h))),
@@ -30,7 +31,7 @@ export function useFormat() {
   };
 }
 
-export const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 /** 08:30 and 90 minutes give 10:00. Midnight at the end of the day is 24:00. */
 export const addMinutes = (time: string, n: number) => { const m = minutesOf(time) + n; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);

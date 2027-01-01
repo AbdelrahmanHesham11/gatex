@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api, saveFile } from '../lib/api';
 import { useLook } from '../lib/language';
 import { canManage, useMe } from '../lib/me';
 import { useAction } from '../lib/query';
 import { readSheet, toApartments, toMobile, type ImportRow } from '../lib/sheet';
-import { Icon } from '../ui/icon';
 import { Button, Empty, Failure, Header, Tag } from '../ui/kit';
 
 type Problem = 'duplicate_number' | 'bad_mobile' | 'unknown_area' | 'unknown_type' | 'missing_value';
@@ -14,7 +13,7 @@ const SHOWN = 50;
 /** Choose a file, fix what is wrong right here, add everything at once. Until then nothing is saved. */
 export function Import() {
   const { t } = useLook();
-  const me = useMe(), input = useRef<HTMLInputElement>(null);
+  const me = useMe(), go = useNavigate(), input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState(''), [rows, setRows] = useState<ImportRow[]>([]), [problems, setProblems] = useState<Map<number, Problem> | null>(null), [skipped, setSkipped] = useState<Set<number>>(new Set()), [edited, setEdited] = useState(false), [added, setAdded] = useState(0), [wrong, setWrong] = useState<unknown>(null);
   const kept = rows.filter((r) => !skipped.has(r.line));
   const send = useAction(async (v: { save: boolean; rows: ImportRow[]; file: string }) => {
@@ -36,8 +35,7 @@ export function Import() {
   if (!canManage(me, 'units')) return <Empty icon="shield">{t("You don't have permission for this. Ask your manager.", 'ليست لديك صلاحية لهذا. اطلبها من مديرك.')}</Empty>;
   return (
     <>
-      <div><Link className="btn plain" to="/dashboard/units"><Icon name="back" size={16} />{t('Units and residents', 'الوحدات والسكان')}</Link></div>
-      <Header title={t('Import from Excel', 'استيراد من Excel')} about={t('Add many apartments and their owners at once', 'أضف شققًا كثيرة وملاكها دفعة واحدة')} />
+      <Header back={{ label: t('Units and residents', 'الوحدات والسكان'), onClick: () => go('/dashboard/units') }} title={rows.length ? t('Check the file', 'مراجعة الملف') : t('Import from Excel', 'استيراد من Excel')} about={t('Add many apartments and their owners at once', 'أضف شققًا كثيرة وملاكها دفعة واحدة')} />
       {added ? <section className="card empty"><h2>{t(`${added} apartments added`, `تمت إضافة ${added} شقة`)}</h2><p>{t('Owners with a mobile number can sign in to the app now.', 'يمكن للملاك الذين لهم رقم موبايل الدخول إلى التطبيق الآن.')}</p>
         <div className="row"><Link className="btn primary" to="/dashboard/units">{t('See the apartments', 'عرض الشقق')}</Link><Button onClick={() => { setAdded(0); setRows([]); setProblems(null); }}>{t('Import another file', 'استيراد ملف آخر')}</Button></div></section> : <>
         <section className="card pad stack">
